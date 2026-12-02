@@ -1,7 +1,7 @@
 import express from 'express';
 import { generateL2Config, generateL3Config } from '../services/configGenerator.js';
 import { generateSiteEngineCsv } from '../services/csvGenerator.js';
-import { generateXIQSEConfigs } from '../services/xiqseConfigGenerator.js';
+import { generateSiteEngineFiles } from '../services/siteEngineTemplate.js';
 import { generateMgmtCsv } from '../services/Mgmtcsvgenerator.js';
 import { sanitizeFileName } from '../middleware/validation.js';
 import { logActivity } from '../services/db.js';
@@ -130,9 +130,9 @@ router.post('/all', (req, res) => {
       timestamp: new Date().toISOString()
     };
 
-    // Generate XIQ-SE configs per site
-    const xiqseConfigs = generateXIQSEConfigs(switches, districtName);
-    response.xiqseConfigs = xiqseConfigs;
+    // Site Engine onboarding: ONE CSV + ONE config template for the district
+    // (replaces the old fixed per-site .cfg templates)
+    response.siteEngine = generateSiteEngineFiles(switches, settings, districtName, serialMap);
     
     // Generate mgmt.csv if not skipping serials
     if (!skipSerials && Object.keys(serialMap).length > 0) {

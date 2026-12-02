@@ -6,8 +6,9 @@
 // L2: mgmt VLAN subnet's first three octets + the switch's per-site sequence
 //     number (mgmtIpOctet); gateway = first three octets + .1 - the same
 //     address the L3 core puts on that VLAN's SVI.
-// L3: the CLIP the L3 config builds (Ports-column loopback, else <site>.1.1.1),
-//     plus its own SVI address on the mgmt VLAN (first three octets + .1).
+// L3: managed through the CLIP the L3 config builds (Ports-column loopback,
+//     else <site>.1.1.1); it is also the gateway for every L2 (its SVI on the
+//     mgmt VLAN = first three octets + .1).
 
 export const cidrToMask = (prefix) => {
   const n = parseInt(prefix);
@@ -33,14 +34,9 @@ export const mgmtAddressFor = (sw) => {
     clip: sw.loopback ? sw.loopback : `${sw.siteId}.1.1.1`
   };
   if (sw.type === 'L3') {
-    // Its own SVI on the mgmt VLAN (the gateway the L2s point at) - only when
-    // the config really puts one there: a declared mgmt VLAN with a subnet,
-    // and not a site-wide VLAN on a routed closet (those stay L2-only,
-    // York-style). Otherwise the switch is managed through its CLIP.
-    const ownsSvi = !!sw.mgmtVlan && !!out.gateway && !(sw.routedAccess && !vlan.closet);
-    return ownsSvi
-      ? { ...out, ip: out.gateway, viaClip: false, valid: validOctets(out.gateway) }
-      : { ...out, ip: out.clip, viaClip: true, prefix: '32', mask: '255.255.255.255', gateway: null, valid: validOctets(out.clip) };
+    // L3s are always managed through their CLIP (Claudio's design rule);
+    // their mgmt-VLAN SVI is only the gateway the L2s point at.
+    return { ...out, ip: out.clip, viaClip: true, prefix: '32', mask: '255.255.255.255', svi: out.gateway, gateway: null, valid: validOctets(out.clip) };
   }
   const octet = sw.mgmtIpOctet ? parseInt(sw.mgmtIpOctet) : 1;
   const ip = first3 ? `${first3}.${octet}` : null;

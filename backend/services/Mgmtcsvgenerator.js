@@ -11,7 +11,8 @@ export const generateMgmtCsv = (switches, serials) => {
   const csvLines = [];
   
   // Add header
-  csvLines.push('SerialNumber,MgmtVLAN,MgmtISID,MgmtIP,MgmtMask,MgmtGateway,SystemName,SiteName');
+  // Column names match the Site Engine "Onboard Mgmt VLAN" workflow's $<...> keys
+  csvLines.push('serial number,mgmt vlanid,mgmt isid,mgmt ip,mgmt mask,mgmt gateway,sysname,site name');
   
   console.log(`DEBUG mgmtCsvGenerator: Processing ${serials.length} serials`);
   
@@ -38,8 +39,8 @@ export const generateMgmtCsv = (switches, serials) => {
         // config (L2: subnet's first three octets + per-site number; L3: its
         // own SVI address on the mgmt VLAN). Without a mgmt subnet, fall back
         // to the legacy 10.<site>.<VLAN> scheme only where it forms an address.
-        // L3 switches without an SVI on the mgmt VLAN (routed closets) are
-        // listed with their CLIP /32 and no gateway.
+        // L3 switches are managed through their CLIP: listed as /32, no
+        // gateway, no mgmt VLAN.
         const addr = mgmtAddressFor(switchData);
         const siteId = switchData.siteId;
         const mgmtVlan = addr.viaClip ? '' : addr.vlanId;

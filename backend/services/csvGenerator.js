@@ -27,7 +27,8 @@ export const generateSiteEngineCsv = (switches, serialMap = {}, skippedSerials =
     const mgmtClip = sw.type === 'L3' ? addr.clip : (addr.ip || '10.0.0.1');
     
     // Determine topology role
-    const topologyRole = sw.type === 'L3' ? 'L3' : 'L2_ACCESS';
+    // Site Engine accepts L3_ACCESS (not "L3") as a topology role
+    const topologyRole = sw.type === 'L3' ? 'L3_ACCESS' : 'L2_ACCESS';
     
     // Extract site name from location - format as /World/LocationName
     const siteName = sw.location ? `/World/${sw.location}` : `/World/Unknown`;

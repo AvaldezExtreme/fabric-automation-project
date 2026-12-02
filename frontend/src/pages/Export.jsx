@@ -93,7 +93,7 @@ function Export({ data, onNext, onBack }) {
       const result = await response.json();
       console.log('✅ Backend response received');
 
-      const { configs, csv, xiqseConfigs, mgmtCsv } = result;
+      const { configs, csv, siteEngine, mgmtCsv } = result;
       const filesToDownload = [];
 
       // Group switches by site
@@ -142,34 +142,16 @@ function Export({ data, onNext, onBack }) {
           });
         }
 
-        // XIQ-SE .cfg files
-        if (xiqseConfigs && xiqseConfigs[siteId]) {
-          if (xiqseConfigs[siteId].l2) {
-            // Extract content from object (backend returns {filename, content})
-            let l2Content = xiqseConfigs[siteId].l2.content || xiqseConfigs[siteId].l2;
-            if (typeof l2Content !== 'string') {
-              l2Content = JSON.stringify(l2Content);
-            }
-            filesToDownload.push({
-              filename: `${folderName}/${xiqseConfigs[siteId].l2.filename || siteNameClean + '-L2.cfg'}`,
-              content: l2Content
-            });
-            cfgCount++;
-          }
-          if (xiqseConfigs[siteId].l3) {
-            // Extract content from object (backend returns {filename, content})
-            let l3Content = xiqseConfigs[siteId].l3.content || xiqseConfigs[siteId].l3;
-            if (typeof l3Content !== 'string') {
-              l3Content = JSON.stringify(l3Content);
-            }
-            filesToDownload.push({
-              filename: `${folderName}/${xiqseConfigs[siteId].l3.filename || siteNameClean + '-L3.cfg'}`,
-              content: l3Content
-            });
-            cfgCount++;
-          }
-        }
       });
+
+      // Site Engine onboarding: one config template + one CSV for the whole
+      // district (both go to /root on Site Engine)
+      if (siteEngine && siteEngine.template && siteEngine.csv) {
+        filesToDownload.push({ filename: `SiteEngine/${siteEngine.template.filename}`, content: siteEngine.template.content });
+        filesToDownload.push({ filename: `SiteEngine/${siteEngine.csv.filename}`, content: siteEngine.csv.content });
+        cfgCount++;
+        csvCount++;
+      }
 
       // Add CSVs (global)
       if (csv && !data.skipSerials) {
@@ -279,11 +261,11 @@ function Export({ data, onNext, onBack }) {
         <div style={{ marginTop: '0.75rem', fontSize: '0.95rem', lineHeight: '1.8' }}>
           📄 <strong>{l3Count} L3 .txt files</strong> (one per L3 switch)<br/>
           📄 <strong>{l2Count} L2 .txt files</strong> (one per L2 switch)<br/>
-          ⚙️ <strong>{Object.keys(siteSwitches).length * 2} .cfg files</strong> ({Object.keys(siteSwitches).length} sites × 2)<br/>
-          📊 <strong>2 .csv files</strong> (Serials + Management IPs)
+          ⚙️ <strong>1 Site Engine config template</strong> (.cfg - one for the whole district)<br/>
+          📊 <strong>3 .csv files</strong> (Site Engine onboarding CSV + Serials + Management IPs)
         </div>
         <div style={{ marginTop: '1rem', fontSize: '0.9rem', fontWeight: 'bold', color: '#059669' }}>
-          ✓ Total: {l3Count + l2Count + (Object.keys(siteSwitches).length * 2) + 2} files
+          ✓ Total: {l3Count + l2Count + 4} files
         </div>
       </div>
 
@@ -330,13 +312,13 @@ function Export({ data, onNext, onBack }) {
           <div style={{ fontWeight: '700', marginBottom: '0.5rem' }}>📁 ZIP Structure</div>
           <div style={{ fontSize: '0.85rem', fontFamily: 'monospace' }}>
             District-Configs.zip<br/>
-            ├── SiteA_Config/<br/>
-            │   ├── switch1_L3_config.txt<br/>
-            │   ├── L2.cfg<br/>
-            │   └── L3.cfg<br/>
-            ├── SiteB_Config/<br/>
-            │   └── ...<br/>
-            ├── device-Serials.csv<br/>
+            ├── SiteA/<br/>
+            │   └── switch1_L3_config.txt ...<br/>
+            ├── SiteB/ ...<br/>
+            ├── SiteEngine/<br/>
+            │   ├── District-Template.cfg<br/>
+            │   └── District-SiteEngine.csv<br/>
+            ├── District-Serials.csv<br/>
             └── mgmt.csv
           </div>
         </div>
@@ -350,7 +332,7 @@ function Export({ data, onNext, onBack }) {
         }}>
           <div style={{ fontWeight: '700', marginBottom: '0.5rem' }}>✅ Ready for Deployment</div>
           <div style={{ fontSize: '0.9rem' }}>
-            All configurations organized by site. XIQ-SE .cfg files ready for import. Serial assignments and management IPs included.
+            Console configs organized by site. The SiteEngine folder holds one config template and one CSV for the whole district - copy both to /root on Site Engine for the onboarding and Apply Config Template workflows.
           </div>
         </div>
       </div>
@@ -403,9 +385,7 @@ function Export({ data, onNext, onBack }) {
                 {isExpanded && (
                   <div style={{ padding: '1rem', background: '#fafafa', borderTop: '1px solid #e5e7eb', fontSize: '0.9rem', color: '#6b7280', lineHeight: '1.8' }}>
                     ✓ {l3s} × L3_config.txt<br/>
-                    ✓ {l2s} × L2_config.txt<br/>
-                    ✓ 1 × L2.cfg (XIQ-SE)<br/>
-                    ✓ 1 × L3.cfg (XIQ-SE)
+                    ✓ {l2s} × L2_config.txt
                   </div>
                 )}
               </div>
