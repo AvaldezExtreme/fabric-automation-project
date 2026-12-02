@@ -89,11 +89,11 @@ function App() {
 
   const steps = [
     { 
-      name: 'Upload', 
-      label: 'Upload Excel',
-      icon: '📁',
+      name: 'Start',
+      label: 'Start',
+      icon: '🚀',
       component: Upload,
-      description: 'Load your network configuration file' 
+      description: 'Design a new fabric, bring your FACE Excel file, or try the sample'
     },
     { 
       name: 'Configure', 
@@ -183,7 +183,7 @@ function App() {
     const project = {
       faceProject: true,
       projectVersion: 1,
-      appVersion: 'v2.17 (V2612022)',
+      appVersion: 'v2.18 (V2612023)',
       savedAt: new Date().toISOString(),
       currentStep,
       data
@@ -532,6 +532,7 @@ function App() {
               onError={handleError}
               onUpdate={(newData) => setData(newData)}
               onEditingChange={setEditingInProgress}
+              onOpenProject={handleOpenProject}
             />
           </div>
         </main>
@@ -540,7 +541,7 @@ function App() {
       {/* Footer */}
       <footer className="app-footer">
         <div className="footer-content">
-          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.17 (V2612022)</p>
+          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.18 (V2612023)</p>
           <div className="footer-links">
             <a href="#">Documentation</a>
             <a href="#">Support</a>
