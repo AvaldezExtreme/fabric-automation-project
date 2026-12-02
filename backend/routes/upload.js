@@ -1,5 +1,6 @@
 import express from 'express';
 import { parseExcelBuffer, extractNetworkData, buildTopology, collectRowIssues, stripTemplateExampleRows } from '../services/excelParser.js';
+import { sanitizeInput } from '../middleware/validation.js';
 
 const router = express.Router();
 
@@ -50,6 +51,12 @@ router.post('/', async (req, res) => {
 
     const topology = buildTopology(switches);
 
+    // District name from the template's DistrictName column (first value) -
+    // names the ZIP and Site Engine files and seeds the web password
+    const districtName = Object.values(excelSheets).flat()
+      .map(r => sanitizeInput((r['DistrictName'] ?? '').toString()).trim())
+      .find(Boolean) || '';
+
     res.json({
       success: true,
       issues,
@@ -58,7 +65,8 @@ router.post('/', async (req, res) => {
         topology,
         sheetNames: Object.keys(excelSheets),
         switchCount: switches.length,
-        vlanCount: switches.reduce((sum, sw) => sum + (sw.vlans?.length || 0), 0)
+        vlanCount: switches.reduce((sum, sw) => sum + (sw.vlans?.length || 0), 0),
+        districtName
       },
       timestamp: new Date().toISOString()
     });

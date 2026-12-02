@@ -3,14 +3,25 @@ import { mgmtAddressFor } from './mgmtAddressing.js';
 // Management access policy (Claudio, 2026-11-05): SSH only - no Telnet;
 // web management HTTPS only - never HTTP. FE 9.4 CmdRef p.395 (sshd flag),
 // p.396 (telnetd flag), p.685 (ssh), p.750 (web-server), p.753 (secure-only).
-const MGMT_ACCESS = `! Management access - SSH only (no Telnet), web server HTTPS only (no HTTP)
-boot config flags sshd
-ssh
-no boot config flags telnetd
-web-server enable
-web-server secure-only
+// The district web password (settings.webPassword, set on the Configure step)
+// answers the switch's prompts right after web-server enable - four entries,
+// Claudio's tested format; FE 9.4 has no hashed/hex form (CmdRef p.752-753).
+export const webPasswordLines = (settings = {}) => {
+  const pw = String(settings.webPassword || '').trim();
+  return /^[A-Za-z0-9@#*]{8,20}$/.test(pw) ? [pw, pw, pw, pw, ''] : [];
+};
 
-`;
+const mgmtAccessBlock = (settings) => [
+  '! Management access - SSH only (no Telnet), web server HTTPS only (no HTTP)',
+  'boot config flags sshd',
+  'ssh',
+  'no boot config flags telnetd',
+  'web-server enable',
+  ...webPasswordLines(settings),
+  'web-server secure-only',
+  '',
+  ''
+].join('\n');
 
 // Login banner (MOTD) - FE 9.4 CmdRef p.379: banner custom / banner
 // displaymotd / banner motd WORD<1-1516>. Text comes from the Configure step
@@ -77,6 +88,7 @@ const onboardingBlock = (o, settings) => {
 ! DHCP server: add a scope for ${network}/${len}
 ! ============================================
 no mgmt dhcp-client
+no mgmt vlan
 no auto-sense onboarding i-sid
 no vlan 4048
 vlan create 4048 name onboarding-vlan type pvlan-mstprstp 0 secondary 4049
@@ -121,7 +133,7 @@ configure terminal
 prompt ${switchName}
 ${bannerBlock(switchData, settings)}
 `;
-  config += MGMT_ACCESS;
+  config += mgmtAccessBlock(settings);
 
   // Build VLAN creation commands
   const vlansToConfig = switchData.vlans || [];
@@ -367,7 +379,7 @@ configure terminal
 prompt ${switchName}
 ${bannerBlock(switchData, settings)}
 `;
-  config += MGMT_ACCESS;
+  config += mgmtAccessBlock(settings);
 
   // Get management VLAN info - use MgmtVLAN column (Column Q) directly
   const vlansToConfig = switchData.vlans || [];

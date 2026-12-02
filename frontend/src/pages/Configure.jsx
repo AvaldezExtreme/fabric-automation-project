@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import SegmentedVrfPanel, { defaultSegVrf, validateSegVrf } from '../components/SegmentedVrfPanel.jsx';
 import BulkImportModal from '../components/BulkImportModal';
 import { FE_MTU_NOTE, FE_PLATFORM_NOTE, validateFabricExtend, applyFabricExtend, cfgFromSwitches, feEndpointIds } from '../utils/fabricExtend.js';
+import { generateWebPassword, WEB_PASSWORD_RE } from '../utils/webPassword.js';
 import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSiteServices, applySiteServices, siteServicesFromSwitches, ONBOARDING_VLAN, ONBOARDING_ISID } from '../utils/siteServices.js';
 
 function Configure({ data, onNext, onError }) {
@@ -15,7 +16,10 @@ function Configure({ data, onNext, onError }) {
   const [settings, setSettings] = useState({
     dhcpServer1: '10.1.1.202',
     dhcpServer2: '10.1.1.207',
-    ...(data.settings || {})
+    ...(data.settings || {}),
+    // one web-server password per district, generated once and then kept
+    webPassword: (data.settings && data.settings.webPassword)
+      || generateWebPassword((data.settings && data.settings.districtName) || data.districtName)
   });
 
   // Unique VLAN list across the project - lets ANY project (uploaded
@@ -171,6 +175,11 @@ function Configure({ data, onNext, onError }) {
       console.log('DEBUG Configure: skipSerials =', skipSerials);
       console.log('DEBUG Configure: serialMode =', serialMode);
       console.log('DEBUG Configure: structuredSerialMap =', structuredSerialMap);
+
+      if (!WEB_PASSWORD_RE.test(String(settings.webPassword || '').trim())) {
+        onError('Web server password: 8-20 characters, letters, digits and @ # * only');
+        return;
+      }
 
       const segErr = validateSegVrf(segVrf, vlanServices);
       if (segErr) {
@@ -431,6 +440,27 @@ function Configure({ data, onNext, onError }) {
             placeholder="10.1.1.207"
           />
           <div className="help-text">Secondary DHCP relay address</div>
+        </div>
+
+        <div className="form-group">
+          <label>Web server password (district)</label>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '420px' }}>
+            <input
+              type="text"
+              value={settings.webPassword || ''}
+              maxLength={20}
+              onChange={(e) => handleSettingChange('webPassword', e.target.value.replace(/[^A-Za-z0-9@#*]/g, ''))}
+              style={{ fontFamily: 'Consolas, monospace' }}
+            />
+            <button type="button" className="btn btn-secondary btn-small"
+              onClick={() => handleSettingChange('webPassword', generateWebPassword((data.settings && data.settings.districtName) || data.districtName))}>
+              Regenerate
+            </button>
+          </div>
+          <div className="help-text">
+            Entered after <code>web-server enable</code> on every switch. Letters, digits and @ # * only, 8-20 characters.
+            It is written in clear text in the configs, so change it after deployment.
+          </div>
         </div>
       </div>
 

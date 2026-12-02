@@ -183,7 +183,7 @@ function App() {
     const project = {
       faceProject: true,
       projectVersion: 1,
-      appVersion: 'v2.16 (V2612011)',
+      appVersion: 'v2.16.1 (V2612021)',
       savedAt: new Date().toISOString(),
       currentStep,
       data
@@ -540,7 +540,7 @@ function App() {
       {/* Footer */}
       <footer className="app-footer">
         <div className="footer-content">
-          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.16 (V2612011)</p>
+          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.16.1 (V2612021)</p>
           <div className="footer-links">
             <a href="#">Documentation</a>
             <a href="#">Support</a>

@@ -19,6 +19,7 @@
 
 import { stringify } from 'csv-stringify/sync';
 import { mgmtAddressFor } from './mgmtAddressing.js';
+import { webPasswordLines } from './configGenerator.js';
 
 const pad4 = (n) => String(n).padStart(4, '0');
 const siteIdCol = (siteId) => (parseInt(siteId) < 100 ? String(parseInt(siteId)).padStart(2, '0') : String(siteId));
@@ -140,7 +141,6 @@ export const generateSiteEngineFiles = (switches, settings = {}, districtName = 
       .replaceAll('{site}', '$<location>').replaceAll('{switch}', '$<sysname>').replaceAll('{siteId}', '$<SiteID>')
       .replace(/["\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 1516);
     ['banner custom', 'banner displaymotd', `banner motd "${bannerText}"`, ''].forEach(t => add(t));
-    MGMT_ACCESS.concat('').forEach(t => add(t));
 
     if (settings.enableSpbMulticast === true) {
       ['# IP Multicast over Fabric Connect - global enable (SPBM instance 1)', 'router isis', 'spbm 1 multicast enable', 'exit', ''].forEach(t => add(t));
@@ -209,6 +209,11 @@ export const generateSiteEngineFiles = (switches, settings = {}, districtName = 
       asLines.forEach(l => add(l.text, l.cond));
       add('');
     }
+    // Management access last: if the web password prompts misbehave under the
+    // workflow, the VLANs, I-SIDs and auto-sense are already in place
+    const mgmt = [...MGMT_ACCESS];
+    mgmt.splice(mgmt.indexOf('web-server enable') + 1, 0, ...webPasswordLines(settings));
+    mgmt.concat('').forEach(t => add(t));
     add('save config');
   } else {
     notes.push('No L2 switches in this project - the template has nothing to push.');
