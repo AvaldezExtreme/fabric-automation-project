@@ -139,7 +139,7 @@ function Login({ onLoginSuccess }) {
           {/* Footer */}
           <div className="auth-footer">
             <p>Need help? Contact <a href="mailto:support@extremenetworks.com">support@extremenetworks.com</a></p>
-            <p className="version">FACE - Fabric Auto Configuration Engine v2.18 (V2612023)</p>
+            <p className="version">FACE - Fabric Auto Configuration Engine v2.19 (V2612025)</p>
           </div>
         </div>
       </div>

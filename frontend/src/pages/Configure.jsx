@@ -3,14 +3,16 @@ import SegmentedVrfPanel, { defaultSegVrf, validateSegVrf } from '../components/
 import BulkImportModal from '../components/BulkImportModal';
 import { FE_MTU_NOTE, FE_PLATFORM_NOTE, validateFabricExtend, applyFabricExtend, cfgFromSwitches, feEndpointIds } from '../utils/fabricExtend.js';
 import { generateWebPassword, WEB_PASSWORD_RE } from '../utils/webPassword.js';
-import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSiteServices, applySiteServices, siteServicesFromSwitches, ONBOARDING_VLAN, ONBOARDING_ISID } from '../utils/siteServices.js';
+import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSiteServices, applySiteServices, siteServicesFromSwitches, uplinkLeftOut, ONBOARDING_VLAN, ONBOARDING_ISID } from '../utils/siteServices.js';
 import IspRoutingPanel from '../components/IspRoutingPanel.jsx';
 import { defaultIspRouting, validateIspRouting, cleanIspRouting } from '../utils/ispRouting.js';
 
 function Configure({ data, onNext, onError }) {
   // Initialize from saved/previous data so revisiting this step (or resuming
   // a saved project) shows the serials and settings already entered
-  const hasSavedSerials = data.serialMap && Object.keys(data.serialMap).length > 0;
+  // Serials entered on the Download step stay there (v2.19): they don't show
+  // here, and if serials ARE entered here, the Download step hides its own
+  const hasSavedSerials = data.serialMap && Object.keys(data.serialMap).length > 0 && data.serialsFrom !== 'download';
   const [serialMap, setSerialMap] = useState(hasSavedSerials ? data.serialMap : {});
   const [skipSerials, setSkipSerials] = useState(data.skipSerials || false);
   const [serialMode, setSerialMode] = useState(hasSavedSerials ? 'manual' : null); // null, 'manual', 'bulk'
@@ -94,6 +96,42 @@ function Configure({ data, onNext, onError }) {
   // Fabric Extend is on exactly when the interconnect says so (and 2+ sites)
   const feEff = { ...feCfg, enabled: interconnect === 'extend' && feSites.length >= 2 };
   const svcSiteIds = serviceSiteIds(interconnect, feCfg.hubSiteId, feSites.map(s => s.siteId));
+
+  // "Same at every site" for uplink VLAN / name / port (v2.19): the first
+  // ticked site's value is used everywhere. Starts ticked when the sites
+  // already agree (VLAN and name also when all blank - the usual case).
+  const SAME_FIELDS = ['vlanId', 'name', 'port'];
+  const [uplinkSame, setUplinkSame] = useState(() => {
+    const ups = Object.values(svc.sites).map(s => s.uplink || {});
+    const out = {};
+    SAME_FIELDS.forEach(f => {
+      const vals = ups.map(u => String(u[f] ?? '').trim());
+      const filled = vals.filter(Boolean);
+      const agree = new Set(filled).size <= 1;
+      out[f] = f === 'port' ? agree && filled.length === vals.length && filled.length > 0 : agree && (filled.length === 0 || filled.length === vals.length);
+    });
+    return out;
+  });
+  const sameOn = svcSiteIds.length >= 2;
+  const uplinkMasterId = svcSiteIds.find(id => ((svc.sites[id] || {}).uplink || {}).include) ?? svcSiteIds[0];
+  // svc with the shared values applied - what gets validated and saved
+  const svcEff = (() => {
+    if (!sameOn) return svc;
+    const m = (svc.sites[uplinkMasterId] || {}).uplink || {};
+    const sites = { ...svc.sites };
+    svcSiteIds.forEach(id => {
+      const cur = sites[id] || {};
+      const u = { ...(cur.uplink || {}) };
+      SAME_FIELDS.forEach(f => { if (uplinkSame[f]) u[f] = m[f] ?? ''; });
+      sites[id] = { ...cur, uplink: u };
+    });
+    return { ...svc, sites };
+  })();
+  const setAllUplinkInclude = (on) => setSvc(prev => {
+    const sites = { ...prev.sites };
+    svcSiteIds.forEach(id => { const cur = sites[id] || {}; sites[id] = { ...cur, uplink: { ...(cur.uplink || {}), include: on } }; });
+    return { ...prev, sites };
+  });
 
   const handleSerialChange = (switchName, value) => {
     setSerialMap({
@@ -197,7 +235,7 @@ function Configure({ data, onNext, onError }) {
         return;
       }
 
-      const svcErr = validateSiteServices(svc, interconnect, feCfg.hubSiteId, feSites, data.switches, vlanServices.map(v => v.vlanId), feEff);
+      const svcErr = validateSiteServices(svcEff, interconnect, feCfg.hubSiteId, feSites, data.switches, vlanServices.map(v => v.vlanId), feEff);
       if (svcErr) {
         onError(svcErr);
         return;
@@ -210,29 +248,37 @@ function Configure({ data, onNext, onError }) {
           onError(`Routing toward the ISP: ${routeErr}`);
           return;
         }
-        const withUplink = svcSiteIds.filter(id => {
-          const u = (svc.sites[id] || {}).uplink || {};
-          return ['vlanId', 'ip', 'port', 'nextHop'].every(k => String(u[k] ?? '').trim() !== '');
-        });
-        if (withUplink.length === 0) {
-          onError('Routing toward the ISP needs an uplink: fill in the uplink (VLAN, IP, port, gateway) for each site');
-          return;
-        }
       }
+
+      // Left-out uplink pieces are allowed (decision: warnings pass with a
+      // confirm); the configs carry a comment for each one
+      const leftOut = uplinkLeftOut(svcEff, interconnect, feCfg.hubSiteId, feSites);
+      if (leftOut.length) {
+        const proto = siloed && ['ospf', 'rip', 'bgp'].includes(ispRouting.protocol) ? ispRouting.protocol.toUpperCase() : null;
+        const lines = leftOut.map(x => `• ${x.label}: ${x.all ? 'uplink left out' : `missing ${x.missing.join(', ')}`}${proto && (x.all || x.missing.includes('IP/prefix')) ? ` (${proto} left out too)` : ''}`);
+        const msg = `These uplink items are left out. Each config will carry a comment saying what's missing and the commands to add:\n\n${lines.slice(0, 15).join('\n')}${lines.length > 15 ? `\n…and ${lines.length - 15} more` : ''}\n\nContinue?`;
+        if (!window.confirm(msg)) return;
+      }
+
+      // Serials from this step win; otherwise keep any entered on Download
+      const configureSerials = Object.keys(structuredSerialMap).length > 0;
+      const keepDownload = !configureSerials && data.serialsFrom === 'download' && data.serialMap && Object.keys(data.serialMap).length > 0;
+      const finalSerials = configureSerials ? structuredSerialMap : keepDownload ? data.serialMap : {};
 
       onNext({
         ...data,
         // FE tunnels, onboarding gateways and uplinks live on the site cores;
         // rebuilt every time so changing the interconnect (or a site) never
         // leaves a stale block behind
-        switches: applySiteServices(applyFabricExtend(data.switches, feEff, feSites), svc, interconnect, feCfg.hubSiteId),
-        serialMap: structuredSerialMap,
+        switches: applySiteServices(applyFabricExtend(data.switches, feEff, feSites), svcEff, interconnect, feCfg.hubSiteId),
+        serialMap: finalSerials,
+        serialsFrom: configureSerials ? 'configure' : 'download',
         settings: {
           ...settings, ssidVlanIds, segmentedVrf: segVrf.enabled ? segVrf : null,
           siteInterconnect: interconnect, coreSiteId: feCfg.hubSiteId, onboardingGateway: svc.onboarding,
           ispRouting: siloed ? cleanIspRouting(ispRouting) : null
         },
-        skipSerials
+        skipSerials: Object.keys(finalSerials).length === 0
       });
     }
   };
@@ -288,7 +334,10 @@ function Configure({ data, onNext, onError }) {
         <div style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f0f9ff', borderRadius: '0.5rem', border: '1px solid #0ea5e9' }}>
           <h3 style={{ marginTop: 0 }}>Serial Numbers (Optional)</h3>
           <p style={{ marginBottom: '1.5rem', color: '#6b7280' }}>
-            How would you like to provide hardware serial numbers?
+            Enter them here now, or on the <strong>Download Files</strong> step right before you download. If you enter them here, the Download step won't ask again.
+            {data.serialsFrom === 'download' && data.serialMap && Object.keys(data.serialMap).length > 0 && (
+              <><br /><strong>{Object.keys(data.serialMap).length} serial number(s) already entered on the Download step</strong> - they stay there.</>
+            )}
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
             <button
@@ -347,7 +396,7 @@ function Configure({ data, onNext, onError }) {
                 fontSize: '0.9rem'
               }}
             >
-              Skip - I'll add serials later
+              Skip - I'll add them on the Download step
             </button>
           </div>
         </div>
@@ -357,9 +406,9 @@ function Configure({ data, onNext, onError }) {
       {skipSerials && (
         <div style={{ marginBottom: '2rem', padding: '1rem', background: '#fef3c7', borderRadius: '0.5rem', border: '1px solid #f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <strong>⚠️ Serial numbers skipped</strong>
+            <strong>Serial numbers: on the Download step</strong>
             <p style={{ margin: '0.5rem 0 0 0', color: '#6b7280', fontSize: '0.9rem' }}>
-              You can add them later. The mgmt.csv file will not be generated without serial numbers.
+              You'll be asked for them right before downloading. mgmt.csv needs them; without serials the Site Engine CSV gets TBD placeholders.
             </p>
           </div>
           <button
@@ -653,40 +702,82 @@ function Configure({ data, onNext, onError }) {
         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', maxWidth: '900px' }}>
           The <strong>onboarding gateway</strong> puts an IP on onboarding VLAN {ONBOARDING_VLAN} (I-SID {ONBOARDING_ISID}) so new switches get DHCP, find Site Engine,
           and Site Engine pushes their final IP config. There is one per fabric: {interconnect === 'siloed' ? 'siloed, so every site core gets one.' : 'one fabric, so only the core site gets it.'}
-          {' '}The <strong>uplink</strong> is the routed hand-off out of the fabric ({interconnect === 'siloed' ? 'the VLAN facing the ISP at each site' : 'the VLAN facing the firewall at the core site'}); its gateway becomes the default route{interconnect === 'siloed' ? ' unless the ISP routing below is OSPF, RIP or BGP' : ''}. Leave the uplink blank if you don't need it.
+          {' '}The <strong>uplink</strong> is the routed hand-off out of the fabric ({interconnect === 'siloed' ? 'the VLAN facing the ISP at each site' : 'the VLAN facing the firewall at the core site'}); its gateway becomes the default route{interconnect === 'siloed' ? ' unless the ISP routing below is OSPF, RIP or BGP' : ''}.
+          {' '}Untick <strong>Configure uplink</strong> for a site (or leave fields blank) and FACE carries on: the config gets a comment listing what was left out, with the commands to add later.
         </p>
         <label style={{ fontSize: '0.9rem', cursor: 'pointer', fontWeight: 600 }}>
           <input type="checkbox" checked={!!svc.onboarding} onChange={e => setSvc({ ...svc, onboarding: e.target.checked })} />
           {' '}Configure the onboarding gateway
         </label>
-        <table className="table" style={{ marginTop: '0.5rem' }}>
-          <thead>
-            <tr>
-              <th>Site</th>{svc.onboarding && <th>Onboarding gateway</th>}<th>Uplink VLAN</th><th>Name</th><th>IP/prefix</th><th>Port</th><th>Gateway</th>
-            </tr>
-          </thead>
-          <tbody>
-            {feSites.filter(site => svcSiteIds.includes(site.siteId)).map(site => {
-              const s = svc.sites[site.siteId] || {};
-              const u = s.uplink || {};
-              const inp = { padding: '4px 6px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' };
-              return (
-                <tr key={site.siteId}>
-                  <td><strong>{site.label}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>· Site {site.siteId}{site.location ? ` · ${site.location}` : ''}</span></td>
-                  {svc.onboarding && <td><input style={{ ...inp, width: '130px' }} placeholder={`10.48.${site.siteId}.1/24`} value={s.onboardingIp || ''} onChange={e => setSvcSite(site.siteId, { onboardingIp: e.target.value })} /></td>}
-                  <td><input style={{ ...inp, width: '60px' }} placeholder="5" value={u.vlanId ?? ''} onChange={e => setUplink(site.siteId, { vlanId: e.target.value })} /></td>
-                  <td><input style={{ ...inp, width: '110px' }} placeholder={interconnect === 'siloed' ? 'ISP-WAN' : 'FW-Uplink'} value={u.name || ''} onChange={e => setUplink(site.siteId, { name: e.target.value })} /></td>
-                  <td><input style={{ ...inp, width: '140px' }} placeholder="10.254.253.42/24" value={u.ip || ''} onChange={e => setUplink(site.siteId, { ip: e.target.value })} /></td>
-                  <td><input style={{ ...inp, width: '60px' }} placeholder="2/1" value={u.port || ''} onChange={e => setUplink(site.siteId, { port: e.target.value })} /></td>
-                  <td><input style={{ ...inp, width: '120px' }} placeholder="10.254.253.1" value={u.nextHop || ''} onChange={e => setUplink(site.siteId, { nextHop: e.target.value })} /></td>
+        {(() => {
+          const rows = feSites.filter(site => svcSiteIds.includes(site.siteId));
+          const allOn = rows.length > 0 && rows.every(site => ((svc.sites[site.siteId] || {}).uplink || {}).include);
+          const inp = { padding: '4px 6px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.85rem' };
+          const off = { opacity: 0.45 };
+          const sameBox = (f) => sameOn && (
+            <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 500, color: 'var(--text-secondary)', cursor: 'pointer', marginTop: '2px', whiteSpace: 'nowrap' }} title="Use the first ticked site's value at every site">
+              <input type="checkbox" checked={!!uplinkSame[f]} onChange={e => setUplinkSame({ ...uplinkSame, [f]: e.target.checked })} /> Same at every site
+            </label>
+          );
+          return (
+            <table className="table" style={{ marginTop: '0.5rem' }}>
+              <thead>
+                <tr style={{ verticalAlign: 'top' }}>
+                  <th>Site</th>
+                  {svc.onboarding && <th>Onboarding gateway</th>}
+                  <th style={{ whiteSpace: 'nowrap' }}>
+                    <label style={{ cursor: 'pointer' }} title="Tick or untick every site">
+                      <input type="checkbox" checked={allOn} onChange={e => setAllUplinkInclude(e.target.checked)} /> Configure uplink
+                    </label>
+                  </th>
+                  <th>Uplink VLAN{sameBox('vlanId')}</th>
+                  <th>Name{sameBox('name')}</th>
+                  <th>IP/prefix</th>
+                  <th>Port{sameBox('port')}</th>
+                  <th>Gateway</th>
+                  <th>Status</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {rows.map(site => {
+                  const s = svc.sites[site.siteId] || {};
+                  const u = s.uplink || {};
+                  const ue = (svcEff.sites[site.siteId] || {}).uplink || {};
+                  const on = !!u.include;
+                  const shared = (f) => sameOn && uplinkSame[f] && site.siteId !== uplinkMasterId;
+                  const cellInput = (f, width, placeholder) => (
+                    <input style={{ ...inp, width, ...(shared(f) ? { background: 'var(--bg-secondary, transparent)' } : {}) }}
+                      placeholder={placeholder} disabled={!on || shared(f)}
+                      title={shared(f) ? 'Same at every site - edit it on the first ticked site' : undefined}
+                      value={(shared(f) ? ue[f] : u[f]) ?? ''} onChange={e => setUplink(site.siteId, { [f]: e.target.value })} />
+                  );
+                  const has = (v) => String(v ?? '').trim() !== '';
+                  const missing = [!has(ue.ip) && 'IP', !has(ue.port) && 'port', !has(ue.nextHop) && 'gateway'].filter(Boolean);
+                  const status = !on || !has(ue.vlanId)
+                    ? <span style={{ color: '#b45309' }}>Left out - commented</span>
+                    : missing.length ? <span style={{ color: '#b45309' }}>Missing {missing.join(', ')} - commented</span>
+                    : <span style={{ color: '#15803d' }}>Complete</span>;
+                  return (
+                    <tr key={site.siteId}>
+                      <td><strong>{site.label}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>· Site {site.siteId}{site.location ? ` · ${site.location}` : ''}</span></td>
+                      {svc.onboarding && <td><input style={{ ...inp, width: '130px' }} placeholder={`10.48.${site.siteId}.1/24`} value={s.onboardingIp || ''} onChange={e => setSvcSite(site.siteId, { onboardingIp: e.target.value })} /></td>}
+                      <td style={{ textAlign: 'center' }}><input type="checkbox" aria-label={`Configure uplink for ${site.label}`} checked={on} onChange={e => setUplink(site.siteId, { include: e.target.checked })} /></td>
+                      <td style={on ? undefined : off}>{cellInput('vlanId', '60px', '5')}</td>
+                      <td style={on ? undefined : off}>{cellInput('name', '110px', interconnect === 'siloed' ? 'ISP-WAN' : 'FW-Uplink')}</td>
+                      <td style={on ? undefined : off}>{cellInput('ip', '140px', '10.254.253.42/24')}</td>
+                      <td style={on ? undefined : off}>{cellInput('port', '60px', '2/1')}</td>
+                      <td style={on ? undefined : off}>{cellInput('nextHop', '120px', '10.254.253.1')}</td>
+                      <td style={{ fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{status}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          );
+        })()}
         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px', maxWidth: '900px' }}>
           Add a DHCP scope for each onboarding subnet on your DHCP server. {interconnect === 'extend' ? 'Fabric Extend remote sites get no uplink: their ISP port is the tunnel, and everything else rides the fabric to the core. ' : ''}
-          The Uplink columns (U-Y) in the Excel template pre-fill this table.
+          The Uplink columns (U-Y) in the Excel template pre-fill this table - partly filled rows are fine. An uplink needs at least its VLAN ID; the gateway needs the IP.
         </div>
       </div>
 

@@ -117,13 +117,16 @@ export const collectRowIssues = (excelSheets) => {
           issues.push(`${where}: DefaultGateway "${gateway}" is not a valid IP address`);
         }
         const upVlan = cell(row, 'Uplink VLAN');
-        if (upVlan) {
+        const upAny = ['Uplink VLAN', 'Uplink Name', 'Uplink IP', 'Uplink Port', 'Uplink Gateway'].some(c => cell(row, c));
+        if (upAny) {
           const upIp = cell(row, 'Uplink IP');
           const upGw = cell(row, 'Uplink Gateway');
           if (switchType && switchType !== 'L3') {
             issues.push(`${where}: Uplink columns are only used on the L3 core's row - ignored on "${switchName}"`);
           } else {
-            if (isNaN(parseInt(upVlan)) || parseInt(upVlan) < 2 || parseInt(upVlan) > 4059) {
+            // Partly filled rows are fine: the Configure step shows what's
+            // missing and the config comments whatever is left out
+            if (upVlan && (isNaN(parseInt(upVlan)) || parseInt(upVlan) < 2 || parseInt(upVlan) > 4059)) {
               issues.push(`${where}: Uplink VLAN "${upVlan}" is not valid (must be 2-4059)`);
             }
             if (upIp && !cidrPattern.test(upIp)) {
@@ -309,10 +312,13 @@ allRows.forEach(({ row }) => {
   // Optional uplink out of the fabric (columns U-Y, on the L3 core's row):
   // the ISP hand-off on a siloed site or the firewall link on the core site.
   // The Configure step decides which sites actually get it.
+  // Any filled column counts (partial rows pre-fill what's known); the
+  // Configure step validates and decides what gets configured.
   const uplinkVlan = parseInt(cell(row, 'Uplink VLAN'));
-  const uplink = switchType === 'L3' && uplinkVlan
+  const uplinkAny = ['Uplink VLAN', 'Uplink Name', 'Uplink IP', 'Uplink Port', 'Uplink Gateway'].some(c => cell(row, c));
+  const uplink = switchType === 'L3' && uplinkAny
     ? {
-        vlanId: uplinkVlan,
+        vlanId: Number.isInteger(uplinkVlan) ? uplinkVlan : '',
         name: sanitizeInput(cell(row, 'Uplink Name')),
         ip: sanitizeInput(cell(row, 'Uplink IP')),
         port: sanitizeInput(cell(row, 'Uplink Port')),

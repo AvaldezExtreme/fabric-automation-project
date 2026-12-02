@@ -1,9 +1,42 @@
 import React, { useState } from 'react';
 import tokenService from '../services/tokenService.js';
+import BulkImportModal from '../components/BulkImportModal';
 
-function Export({ data, onNext, onBack }) {
+// Serial numbers (v2.19): asked here, right before the package is built,
+// unless they were already entered on Configure Settings - then this step
+// only shows a summary (Claudio: "if I select it on design then it should
+// not show up on download").
+const serialText = (v) => (typeof v === 'string' ? v : (v && (v.serial || v.serialNumber)) || '');
+
+function Export({ data, onNext, onBack, onUpdate }) {
   const [loading, setLoading] = useState(false);
   const [expandedSites, setExpandedSites] = useState({});
+  const savedSerialCount = data.serialMap ? Object.keys(data.serialMap).length : 0;
+  const fromConfigure = data.serialsFrom === 'configure' || (data.serialsFrom === undefined && savedSerialCount > 0);
+  const [serials, setSerials] = useState(() => {
+    const out = {};
+    if (!fromConfigure) Object.entries(data.serialMap || {}).forEach(([k, v]) => { out[k] = serialText(v); });
+    return out;
+  });
+  const [showBulk, setShowBulk] = useState(false);
+  const [serialFilter, setSerialFilter] = useState('');
+
+  const structuredSerials = (map) => {
+    const out = {};
+    (data.switches || []).forEach(sw => {
+      const s = String(map[sw.name] || '').trim();
+      if (s) out[sw.name] = { serial: s, serialNumber: s, siteId: sw.siteId, site: sw.siteId, type: sw.type, location: sw.location };
+    });
+    return out;
+  };
+  const updateSerials = (next) => {
+    setSerials(next);
+    const sm = structuredSerials(next);
+    if (onUpdate) onUpdate({ ...data, serialMap: sm, serialsFrom: 'download', skipSerials: Object.keys(sm).length === 0 });
+  };
+  const effectiveSerialMap = fromConfigure ? (data.serialMap || {}) : structuredSerials(serials);
+  const serialCount = Object.keys(effectiveSerialMap).length;
+  const totalSwitches = data.switches?.length || 0;
 
   const downloadAsZip = async (filesToDownload, zipName) => {
     try {
@@ -67,10 +100,18 @@ function Export({ data, onNext, onBack }) {
   };
 
   const downloadAllFiles = async () => {
+    const skip = serialCount === 0;
+    if (serialCount < totalSwitches) {
+      const missingN = totalSwitches - serialCount;
+      const msg = skip
+        ? 'No serial numbers entered.\n\nThe package will not include mgmt.csv or the Serials CSV, and the Site Engine CSV gets TBD placeholders.\n\nDownload anyway?'
+        : `${missingN} of ${totalSwitches} switches have no serial number.\n\nThey get a TBD placeholder in the Site Engine CSV and are left out of mgmt.csv.\n\nDownload anyway?`;
+      if (!window.confirm(msg)) return;
+    }
     setLoading(true);
     try {
       console.log('🔄 Fetching configurations...');
-      
+
       const response = await fetch('/api/generate/all', {
         method: 'POST',
         headers: {
@@ -79,9 +120,9 @@ function Export({ data, onNext, onBack }) {
         },
         body: JSON.stringify({
           switches: data.switches,
-          serialMap: data.serialMap || {},
+          serialMap: effectiveSerialMap,
           settings: data.settings || {},
-          skipSerials: data.skipSerials || false,
+          skipSerials: skip,
           districtName: data.districtName || 'District'
         })
       });
@@ -154,7 +195,7 @@ function Export({ data, onNext, onBack }) {
       }
 
       // Add CSVs (global)
-      if (csv && !data.skipSerials) {
+      if (csv && !skip) {
         let csvContent = csv.content;
         if (typeof csvContent !== 'string') {
           csvContent = JSON.stringify(csvContent);
@@ -166,7 +207,7 @@ function Export({ data, onNext, onBack }) {
         csvCount++;
       }
 
-      if (mgmtCsv) {
+      if (mgmtCsv && !skip) {
         let mgmtContent = mgmtCsv.content;
         if (typeof mgmtContent !== 'string') {
           mgmtContent = JSON.stringify(mgmtContent);
@@ -262,12 +303,69 @@ function Export({ data, onNext, onBack }) {
           📄 <strong>{l3Count} L3 .txt files</strong> (one per L3 switch)<br/>
           📄 <strong>{l2Count} L2 .txt files</strong> (one per L2 switch)<br/>
           ⚙️ <strong>1 Site Engine config template</strong> (.cfg - one for the whole district)<br/>
-          📊 <strong>3 .csv files</strong> (Site Engine onboarding CSV + Serials + Management IPs)
+          📊 <strong>{serialCount > 0 ? '3 .csv files' : '1 .csv file'}</strong> ({serialCount > 0 ? 'Site Engine onboarding CSV + Serials + Management IPs (mgmt.csv)' : 'Site Engine onboarding CSV - Serials CSV and mgmt.csv need serial numbers'})
         </div>
         <div style={{ marginTop: '1rem', fontSize: '0.9rem', fontWeight: 'bold', color: '#059669' }}>
-          ✓ Total: {l3Count + l2Count + 4} files
+          ✓ Total: {l3Count + l2Count + (serialCount > 0 ? 4 : 2)} files
         </div>
       </div>
+
+      {/* Serial numbers - right before the download (mgmt.csv and the Site Engine CSV use them) */}
+      {fromConfigure ? (
+        <div style={{ padding: '0.9rem 1.2rem', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', marginBottom: '2rem', color: '#15803d', fontSize: '0.92rem' }}>
+          ✓ <strong>Serial numbers entered on Configure Settings</strong> ({serialCount} of {totalSwitches}). To change them, go back to Configure Settings.
+        </div>
+      ) : (
+        <div style={{ padding: '1.25rem 1.5rem', background: 'var(--card-bg, #fff)', border: '1px solid #c4b5fd', borderRadius: '8px', marginBottom: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <div>
+              <h2 style={{ fontSize: '1.15rem', margin: 0 }}>🔢 Serial numbers</h2>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary, #6b7280)', marginTop: '4px' }}>
+                Used by mgmt.csv, the Serials CSV and the Site Engine onboarding CSV. Optional - missing ones become TBD placeholders.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: serialCount === totalSwitches ? '#15803d' : '#7519F9' }}>{serialCount} / {totalSwitches}</span>
+              <button className="btn btn-secondary btn-small" onClick={() => setShowBulk(true)}>📤 Import CSV / Excel</button>
+              {serialCount > 0 && <button className="btn btn-secondary btn-small" onClick={() => { if (window.confirm('Clear every serial number on this step?')) updateSerials({}); }}>Clear</button>}
+            </div>
+          </div>
+          <div style={{ height: '6px', background: '#e5e7eb', borderRadius: '3px', overflow: 'hidden', margin: '0.9rem 0' }}>
+            <div style={{ width: `${totalSwitches ? Math.round(serialCount / totalSwitches * 100) : 0}%`, height: '100%', background: '#7519F9', transition: 'width 0.2s' }} />
+          </div>
+          {totalSwitches > 12 && (
+            <input type="search" placeholder="Filter switches..." value={serialFilter} onChange={e => setSerialFilter(e.target.value)}
+              style={{ width: '260px', padding: '6px 10px', border: '1px solid var(--border-color, #d1d5db)', borderRadius: '6px', marginBottom: '0.6rem', background: 'var(--card-bg, #fff)', color: 'var(--text-primary, #111)' }} />
+          )}
+          <div style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border-color, #e5e7eb)', borderRadius: '6px' }}>
+            <table className="table" style={{ margin: 0 }}>
+              <thead><tr><th>Switch</th><th>Type</th><th>Site</th><th>Serial number</th></tr></thead>
+              <tbody>
+                {(data.switches || []).filter(sw => !serialFilter || sw.name.toLowerCase().includes(serialFilter.toLowerCase())).map(sw => (
+                  <tr key={sw.name}>
+                    <td style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{sw.name}</td>
+                    <td>{sw.type}</td>
+                    <td>{sw.siteId}</td>
+                    <td>
+                      <input type="text" placeholder="e.g. JA072336G-00237" value={serials[sw.name] || ''}
+                        aria-label={`Serial number for ${sw.name}`}
+                        onChange={e => updateSerials({ ...serials, [sw.name]: e.target.value })}
+                        style={{ width: '200px', padding: '4px 8px', border: '1px solid var(--border-color, #d1d5db)', borderRadius: '6px', background: 'var(--card-bg, #fff)', color: 'var(--text-primary, #111)', fontSize: '0.85rem' }} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {showBulk && (
+        <BulkImportModal
+          switches={data.switches}
+          onImport={(imported) => { updateSerials({ ...serials, ...imported }); setShowBulk(false); }}
+          onClose={() => setShowBulk(false)}
+        />
+      )}
 
       {/* Download Button */}
       <div style={{ marginBottom: '2rem' }}>

@@ -12,7 +12,7 @@ export const webPasswordLines = (settings = {}) => {
 };
 
 const mgmtAccessBlock = (settings) => [
-  '! Management access - SSH only (no Telnet), web server HTTPS only (no HTTP)',
+  '# Management access - SSH only (no Telnet), web server HTTPS only (no HTTP)',
   'boot config flags sshd',
   'ssh',
   'no boot config flags telnetd',
@@ -46,14 +46,51 @@ banner motd "${clean}"
 // static VLAN (UG p.23); port syntax CmdRef p.133/345/739. No VLAN 1
 // removal needed - the switch moves the port out on its own (Claudio,
 // tested on hardware).
+//
+// v2.19: the uplink can be partial (switchData.uplink with some of ip / port /
+// nextHop blank) or left out entirely (switchData.uplinkSkipped = { role }).
+// Whatever is left out is listed in a comment with the commands to add later,
+// so nothing silently disappears. A complete uplink renders exactly as before.
+const has = (v) => String(v ?? '').trim() !== '';
+const uplinkTowards = (role) => role === 'isp' ? 'the ISP / WAN (siloed site)' : 'the firewall (core site)';
+const uplinkMissing = (u) => [
+  !has(u.vlanId) && 'VLAN ID',
+  !has(u.name) && !has(u.vlanId) && 'name',
+  !has(u.ip) && 'IP/prefix',
+  !has(u.port) && 'port',
+  !has(u.nextHop) && 'gateway (default route)'
+].filter(Boolean);
+const todo = (lines) => lines.map(l => `#   ${l}`).join('\n');
+const uplinkIpCmds = (vlan, ip) => {
+  const [a, len] = has(ip) ? ip.split('/') : [];
+  return [`interface vlan ${vlan}`, `ip address ${has(ip) ? `${a} ${cidrToNetmask(len)}` : '<IP> <MASK>'}`, 'exit'];
+};
+const uplinkPortCmds = (vlan, port) => [
+  `interface gigabitEthernet ${port}`, 'no auto-sense enable', 'exit',
+  `vlan members add ${vlan} ${port}`,
+  `interface gigabitEthernet ${port}`, 'encapsulation dot1q', `default-vlan-id ${vlan}`,
+  'untag-port-default-vlan enable', 'no shutdown', 'exit'
+];
+
+const uplinkSkippedBlock = (s) => `
+# ============================================
+# Uplink to ${uplinkTowards(s.role)} - LEFT OUT in FACE
+# Missing: VLAN ID, name, IP/prefix, port, gateway (default route)
+# Add before going live:
+${todo([`vlan create <VLAN> name <NAME> type port-mstprstp 0`, ...uplinkIpCmds('<VLAN>', ''), ...uplinkPortCmds('<VLAN>', '<PORT>'), 'ip route 0.0.0.0 0.0.0.0 <GATEWAY> weight 1'])}
+# ============================================
+`;
+
 const uplinkBlock = (u) => {
+  const missing = uplinkMissing(u);
+  if (missing.length) return partialUplinkBlock(u, missing);
   const [ip, len] = u.ip.split('/');
-  const towards = u.role === 'isp' ? 'the ISP / WAN (siloed site)' : 'the firewall (core site)';
+  const towards = uplinkTowards(u.role);
   return `
-! ============================================
-! Uplink to ${towards}
-! PLEASE VERIFY THE ACTUAL IP ADDRESS AND PORT BEFORE LOADING
-! ============================================
+# ============================================
+# Uplink to ${towards}
+# PLEASE VERIFY THE ACTUAL IP ADDRESS AND PORT BEFORE LOADING
+# ============================================
 vlan create ${u.vlanId} name ${u.name} type port-mstprstp 0
 interface vlan ${u.vlanId}
 ip address ${ip} ${cidrToNetmask(len)}
@@ -72,6 +109,26 @@ exit
 `;
 };
 
+// Partial uplink: configure what's known, comment the rest (VLAN ID is
+// always present here - without it the Configure step marks it skipped)
+const partialUplinkBlock = (u, missing) => {
+  const v = u.vlanId;
+  let out = `
+# ============================================
+# Uplink to ${uplinkTowards(u.role)}
+# PLEASE VERIFY THE ACTUAL IP ADDRESS AND PORT BEFORE LOADING
+# LEFT OUT in FACE - add before going live: ${missing.join(', ')}
+# ============================================
+vlan create ${v} name ${u.name || (u.role === 'isp' ? 'ISP-WAN' : 'FW-Uplink')} type port-mstprstp 0
+`;
+  if (has(u.ip)) out += uplinkIpCmds(v, u.ip).join('\n') + '\n';
+  else out += `# Uplink IP/prefix left out - add later:\n${todo(uplinkIpCmds(v, ''))}\n`;
+  out += '\n';
+  if (has(u.port)) out += uplinkPortCmds(v, u.port).join('\n') + '\n';
+  else out += `# Uplink port left out - add later:\n${todo(uplinkPortCmds(v, '<PORT>'))}\n`;
+  return out;
+};
+
 // Onboarding gateway (switchData.onboarding): rebuilds onboarding private
 // VLAN 4048/4049 on I-SID 15999999 with an IP so new switches get DHCP and
 // find Site Engine (FE 9.4 UG p.23, p.101-102; CmdRef p.375, p.580, p.733,
@@ -81,12 +138,12 @@ const onboardingBlock = (o, settings) => {
   const mask = cidrToNetmask(len);
   const network = ip.split('.').map((oct, i) => parseInt(oct) & parseInt(mask.split('.')[i])).join('.');
   return `
-! ============================================
-! Onboarding gateway (VLAN 4048 / I-SID 15999999)
-! New switches get DHCP here, reach Site Engine, and Site Engine pushes
-! their final IP configuration. One onboarding gateway per fabric.
-! DHCP server: add a scope for ${network}/${len}
-! ============================================
+# ============================================
+# Onboarding gateway (VLAN 4048 / I-SID 15999999)
+# New switches get DHCP here, reach Site Engine, and Site Engine pushes
+# their final IP configuration. One onboarding gateway per fabric.
+# DHCP server: add a scope for ${network}/${len}
+# ============================================
 no mgmt dhcp-client
 no mgmt vlan
 no auto-sense onboarding i-sid
@@ -139,34 +196,62 @@ const routedVlansFor = (switchData, settings) => {
   });
 };
 
+const ispFacing = (switchData) =>
+  (switchData.uplink && switchData.uplink.role === 'isp') || (switchData.uplinkSkipped && switchData.uplinkSkipped.role === 'isp');
+
 export const usesDynamicIspRouting = (switchData, settings = {}) =>
-  !!(switchData.uplink && switchData.uplink.role === 'isp' && settings.ispRouting
+  !!(ispFacing(switchData) && settings.ispRouting
     && ['ospf', 'rip', 'bgp'].includes(settings.ispRouting.protocol));
+
+// What the chosen protocol still needs from a partial / left-out uplink
+const ispRoutingBlockedBy = (u, r) => {
+  if (!u) return 'the uplink was left out';
+  const need = [!has(u.ip) && 'IP/prefix'];
+  if (r.protocol === 'bgp' && !has(r.bgpNeighbor)) need.push(!has(u.nextHop) && 'gateway (the BGP neighbor)');
+  const miss = need.filter(Boolean);
+  return miss.length ? `the uplink ${miss.join(' and ')} ${miss.length > 1 ? 'were' : 'was'} left out` : null;
+};
 
 const ispRoutingBlock = (switchData, settings, clipIp) => {
   const r = settings.ispRouting;
   const u = switchData.uplink;
-  if (!r || !u || u.role !== 'isp') return '';
+  if (!r || !ispFacing(switchData)) return '';
   if (r.protocol === 'static') {
     const rows = (r.staticRoutes || []).filter(x => x.prefix);
     if (!rows.length) return '';
     return `
-! ============================================
-! Static routes toward the ISP
-! ============================================
-${rows.map(x => { const [net, len] = x.prefix.split('/'); return `ip route ${net} ${cidrToNetmask(len)} ${x.nextHop || u.nextHop} weight 1`; }).join('\n')}
+# ============================================
+# Static routes toward the ISP
+# ============================================
+${rows.map(x => {
+  const [net, len] = x.prefix.split('/');
+  const nh = x.nextHop || (u && u.nextHop);
+  return nh ? `ip route ${net} ${cidrToNetmask(len)} ${nh} weight 1` : `# ip route ${net} ${cidrToNetmask(len)} <GATEWAY> weight 1   (uplink gateway left out in FACE)`;
+}).join('\n')}
 
 `;
   }
   if (!['ospf', 'rip', 'bgp'].includes(r.protocol)) return '';
 
+  const blocked = ispRoutingBlockedBy(u, r);
+  if (blocked) {
+    return `
+# ============================================
+# Routing toward the ISP - ${r.protocol.toUpperCase()} - LEFT OUT: ${blocked}
+# Add the uplink first, then regenerate this switch in FACE to get the
+# ${r.protocol.toUpperCase()} configuration (or add it by hand).
+# ============================================
+
+`;
+  }
+
   const adv = routedVlansFor(switchData, settings).filter(v => !(r.advertise && r.advertise[v.vlanId] === false));
   const notAdv = routedVlansFor(switchData, settings).filter(v => r.advertise && r.advertise[v.vlanId] === false);
-  const advNote = `! Advertised VLAN subnets: ${adv.length ? adv.map(v => `${v.vlanId} (${v.network}/${v.prefix})`).join(', ') : 'none'}`
-    + (notAdv.length ? `\n! Not advertised: VLAN ${notAdv.map(v => v.vlanId).join(', ')}` : '');
+  const advNote = `# Advertised VLAN subnets: ${adv.length ? adv.map(v => `${v.vlanId} (${v.network}/${v.prefix})`).join(', ') : 'none'}`
+    + (notAdv.length ? `\n# Not advertised: VLAN ${notAdv.map(v => v.vlanId).join(', ')}` : '');
   const clipPolicy = `
-! Management CLIP ${clipIp}/32 - redistributed so Site Engine can reach it
-! across the ISP (the route-map keeps every other direct route out)
+# Management CLIP ${clipIp}/32 - redistributed so Site Engine can reach it
+# across the ISP (the route-map keeps every other direct route out)
 ip prefix-list MGMT-CLIP ${clipIp}/32
 route-map MGMT-CLIP 1
 permit
@@ -175,11 +260,11 @@ enable
 exit
 `;
   let out = `
-! ============================================
-! Routing toward the ISP - ${r.protocol.toUpperCase()} (no static default route; the ISP supplies the routes)
-! PLEASE CONFIRM THE PROTOCOL SETTINGS WITH THE ISP BEFORE LOADING
+# ============================================
+# Routing toward the ISP - ${r.protocol.toUpperCase()} (no static default route; the ISP supplies the routes)
+# PLEASE CONFIRM THE PROTOCOL SETTINGS WITH THE ISP BEFORE LOADING
 ${advNote}
-! ============================================
+# ============================================
 `;
 
   if (r.protocol === 'ospf') {
@@ -194,7 +279,7 @@ redistribute direct enable
 exit
 router ospf enable
 
-! Uplink to the ISP - OSPF neighbor${r.md5 ? ', MD5 authentication' : ''}
+# Uplink to the ISP - OSPF neighbor${r.md5 ? ', MD5 authentication' : ''}
 interface vlan ${u.vlanId}
 ip ospf area ${area}
 ${r.md5 ? `ip ospf digest-key ${r.md5KeyId} key ${r.md5Key}
@@ -224,7 +309,7 @@ redistribute direct enable
 exit
 router rip enable
 
-! Uplink to the ISP - RIPv2, accept the ISP default route
+# Uplink to the ISP - RIPv2, accept the ISP default route
 interface vlan ${u.vlanId}
 ip rip send version rip2
 ip rip receive version rip2
@@ -284,12 +369,12 @@ export const generateL3Config = (switchData, settings = {}) => {
   const defaultGateway = settings.l3DefaultGateway || '0.0.0.0';
   const gatewayEnabled = settings.l3DefaultGateway ? 'yes' : 'no';
   
-  let config = `! ============================================
-! Switch: ${switchName}
-! SiteID: ${siteId}
-! Layer 3 Distribution Switch
-! Generated: ${new Date().toISOString()}
-! ============================================
+  let config = `# ============================================
+# Switch: ${switchName}
+# SiteID: ${siteId}
+# Layer 3 Distribution Switch
+# Generated: ${new Date().toISOString()}
+# ============================================
 
 enable
 configure terminal
@@ -302,7 +387,7 @@ ${bannerBlock(switchData, settings)}
   // Build VLAN creation commands
   const vlansToConfig = switchData.vlans || [];
   
-  config += '! Create VLANs\n';
+  config += '# Create VLANs\n';
   vlansToConfig.forEach(vlan => {
     const vlanId = vlan.vlanId;
     const vlanName = vlan.vlanName;
@@ -310,13 +395,13 @@ ${bannerBlock(switchData, settings)}
   });
   
   // I-SID mappings
-  config += '\n! Map VLANs to I-SIDs\n';
+  config += '\n# Map VLANs to I-SIDs\n';
   vlansToConfig.forEach(vlan => {
     config += `vlan i-sid ${vlan.vlanId} ${vlan.isid}\n`;
   });
   
  // I-SID names
-  config += '\n! I-SID Names\n';
+  config += '\n# I-SID Names\n';
   vlansToConfig.forEach(vlan => {
     config += `i-sid name ${vlan.isid} ${vlan.isidName}\n`;
   });
@@ -333,7 +418,7 @@ ${bannerBlock(switchData, settings)}
 
   if (segVrf) {
     const isidBase = 3000000 + (parseInt(segVrf.vrfId) || 10) * 10;
-    config += `! Segmented VRF (Fabric Engine 9.4+) - Premier license required
+    config += `# Segmented VRF (Fabric Engine 9.4+) - Premier license required
 ip vrf ${segVrf.vrfName} vrfid ${segVrf.vrfId}
 router vrf ${segVrf.vrfName}
 segmented
@@ -356,7 +441,7 @@ isis apply redistribute direct vrf ${segVrf.vrfName}
   // here, because their gateway lives elsewhere. Giving every closet an IP
   // on a shared subnet would create district-wide duplicate addresses.
   const l2OnlyVlans = [];
-  config += '\n! Configure VLAN Interfaces\n';
+  config += '\n# Configure VLAN Interfaces\n';
   vlansToConfig.forEach(vlan => {
     if (switchData.routedAccess && !vlan.closet) {
       l2OnlyVlans.push(vlan.vlanId);
@@ -386,7 +471,7 @@ exit
   });
 
   if (l2OnlyVlans.length > 0) {
-    config += `\n! Site-wide L2 VSNs carried without IP on this switch: VLAN ${l2OnlyVlans.join(', ')}\n`;
+    config += `\n# Site-wide L2 VSNs carried without IP on this switch: VLAN ${l2OnlyVlans.join(', ')}\n`;
   }
 
   // IP Multicast over Fabric Connect requires the global SPBM enable
@@ -395,7 +480,7 @@ exit
   // projects (flag absent) keep their historical output untouched.
   if (settings.enableSpbMulticast === true) {
     config += `
-! IP Multicast over Fabric Connect - global enable (SPBM instance 1)
+# IP Multicast over Fabric Connect - global enable (SPBM instance 1)
 router isis
 spbm 1 multicast enable
 exit
@@ -408,7 +493,7 @@ exit
     const fwPrefix = (segVrf.fwSubnet || '').split('/')[1] || '24';
     const fwIsid = parseInt(`2${String(siteId).padStart(2, "0")}${String(segVrf.fwVlanId).padStart(4, "0")}`);
     config += `
-! Firewall link (Segmented VRF unrestricted path)
+# Firewall link (Segmented VRF unrestricted path)
 vlan create ${segVrf.fwVlanId} name FW-Link type port-mstprstp 0
 vlan i-sid ${segVrf.fwVlanId} ${fwIsid}
 interface vlan ${segVrf.fwVlanId}
@@ -416,7 +501,7 @@ vrf ${segVrf.vrfName} unrestricted
 ip address ${segVrf.switchIp} ${cidrToNetmask(fwPrefix)}
 exit
 
-! Default route inside the VRF - towards the firewall
+# Default route inside the VRF - towards the firewall
 router vrf ${segVrf.vrfName}
 ip route 0.0.0.0 0.0.0.0 ${segVrf.fwIp} weight 1
 exit
@@ -434,30 +519,30 @@ exit
   if (fe && Array.isArray(fe.tunnels) && fe.tunnels.length > 0) {
     const tunnelSrc = fe.wanIp.split('/')[0];
     config += `
-! ============================================
-! Fabric Extend (FE-IP) - ${fe.hub ? 'HUB' : 'remote site'}, ${fe.tunnels.length} tunnel${fe.tunnels.length === 1 ? '' : 's'} across the ISP
-! MTU: confirm the end-to-end path MTU with the ISP before cutover - the
-! tunnel adds overhead on top of customer frames (system MTU default 1950).
-! Have the ISP raise the path MTU to fit; the logical-intf IS-IS MTU
-! (default 1600, range 750-1600) only covers IS-IS packets (UG p.1312).
-! Dark fiber later: Auto-sense brings the fiber up as a fabric link on its
-! own; then retire the tunnel: ${fe.tunnels.map(t => `no logical-intf isis ${t.id}`).join(' / ')} (CmdRef p.573)
-! ============================================
-! ISP hand-off (tunnel underlay)
+# ============================================
+# Fabric Extend (FE-IP) - ${fe.hub ? 'HUB' : 'remote site'}, ${fe.tunnels.length} tunnel${fe.tunnels.length === 1 ? '' : 's'} across the ISP
+# MTU: confirm the end-to-end path MTU with the ISP before cutover - the
+# tunnel adds overhead on top of customer frames (system MTU default 1950).
+# Have the ISP raise the path MTU to fit; the logical-intf IS-IS MTU
+# (default 1600, range 750-1600) only covers IS-IS packets (UG p.1312).
+# Dark fiber later: Auto-sense brings the fiber up as a fabric link on its
+# own; then retire the tunnel: ${fe.tunnels.map(t => `no logical-intf isis ${t.id}`).join(' / ')} (CmdRef p.573)
+# ============================================
+# ISP hand-off (tunnel underlay)
 interface gigabitEthernet ${fe.wanPort}
 brouter port ${fe.wanPort} vlan ${fe.brouterVlan} subnet ${fe.wanIp} name ISP-WAN
 no shutdown
 exit
 
-! Reach remote tunnel endpoints through the ISP
+# Reach remote tunnel endpoints through the ISP
 ${fe.tunnels.map(t => `ip route ${t.destIp} 255.255.255.255 ${fe.ispGw} weight 1`).join('\n')}
 
-! FE tunnel source
+# FE tunnel source
 router isis
 ip-tunnel-source-address ${tunnelSrc}
 exit
 
-! FE-IP logical IS-IS interfaces
+# FE-IP logical IS-IS interfaces
 ${fe.tunnels.map(t => `logical-intf isis ${t.id} dest-ip ${t.destIp} name ${t.name}
 isis
 isis spbm 1
@@ -468,11 +553,12 @@ exit`).join('\n')}
   }
 
   if (switchData.uplink) config += uplinkBlock(switchData.uplink);
+  else if (switchData.uplinkSkipped) config += uplinkSkippedBlock(switchData.uplinkSkipped);
   if (switchData.onboarding) config += onboardingBlock(switchData.onboarding, settings);
 
   // Management clip
   config += `
-! Management CLIP
+# Management CLIP
 no mgmt clip
 mgmt clip
 ip add ${mgmtClipIp}
@@ -486,22 +572,37 @@ exit
   // Default route (only if provided). OSPF/RIP/BGP toward the ISP means the
   // ISP supplies every route, so no static default (Claudio, 2026-12-02).
   if (usesDynamicIspRouting(switchData, settings)) {
-    config += `! Default Route - learned from ${settings.ispRouting.protocol.toUpperCase()} (no static default)
+    const proto = settings.ispRouting.protocol.toUpperCase();
+    config += ispRoutingBlockedBy(switchData.uplink, settings.ispRouting)
+      ? `# Default Route - none yet: ${proto} supplies it once the uplink and ${proto} are added (no static default)
+
+`
+      : `# Default Route - learned from ${proto} (no static default)
 
 `;
   } else if (gatewayEnabled === 'yes') {
-    config += `! Default Route
+    config += `# Default Route
 ip route 0.0.0.0 0.0.0.0 ${defaultGateway} weight 1
 
 `;
+  } else if (switchData.uplinkSkipped && !switchData.uplink) {
+    config += `# Default Route - NOT CONFIGURED: the uplink was left out in FACE
+# ip route 0.0.0.0 0.0.0.0 <GATEWAY> weight 1
+
+`;
+  } else if (switchData.uplink && !has(switchData.uplink.nextHop)) {
+    config += `# Default Route - NOT CONFIGURED: the uplink gateway was left out in FACE
+# ip route 0.0.0.0 0.0.0.0 <GATEWAY> weight 1
+
+`;
   } else if (switchData.uplink) {
-    config += `! Default Route - via the ${switchData.uplink.role === 'isp' ? 'ISP' : 'firewall'} uplink
+    config += `# Default Route - via the ${switchData.uplink.role === 'isp' ? 'ISP' : 'firewall'} uplink
 ip route 0.0.0.0 0.0.0.0 ${switchData.uplink.nextHop} weight 1
 
 `;
   } else {
-    config += `! Default Route - NOT CONFIGURED (bypass enabled)
-! ip route 0.0.0.0 0.0.0.0 <ISP_GATEWAY> weight 1
+    config += `# Default Route - NOT CONFIGURED (bypass enabled)
+# ip route 0.0.0.0 0.0.0.0 <ISP_GATEWAY> weight 1
 
 `;
   }
@@ -514,7 +615,7 @@ ip route 0.0.0.0 0.0.0.0 ${switchData.uplink.nextHop} weight 1
       cmd => !(settings.cameraFaCapable === false && cmd.type === 'camera')
     );
     if (asCmds.length > 0) {
-      config += '! Auto-Sense Device Type Handling\n';
+      config += '# Auto-Sense Device Type Handling\n';
       asCmds.forEach(cmd => {
         config += cmd.command + '\n';
       });
@@ -537,12 +638,12 @@ export const generateL2Config = (switchData, settings = {}) => {
   // Use M3 default gateway from Excel
   const l2DefaultGateway = switchData.l2DefaultGateway || '10.0.0.254';
   
-  let config = `! ============================================
-! Switch: ${switchName}
-! SiteID: ${siteId}
-! Layer 2 Access Switch
-! Generated: ${new Date().toISOString()}
-! ============================================
+  let config = `# ============================================
+# Switch: ${switchName}
+# SiteID: ${siteId}
+# Layer 2 Access Switch
+# Generated: ${new Date().toISOString()}
+# ============================================
 
 enable
 configure terminal
@@ -576,22 +677,22 @@ ${bannerBlock(switchData, settings)}
   if (!addr.ip) console.log(`DEBUG L2 ${switchData.name}: Using default mgmt config for VLAN ${mgmtVlanId}`);
   
   // Create VLANs
-  config += '! Create VLANs\n';
+  config += '# Create VLANs\n';
   if (ssidSkipped.length > 0) {
-    config += `! SSID VLANs ${ssidSkipped.map(v => v.vlanId).join(', ')} omitted - delivered by Fabric Attach (Extreme wireless)\n`;
+    config += `# SSID VLANs ${ssidSkipped.map(v => v.vlanId).join(', ')} omitted - delivered by Fabric Attach (Extreme wireless)\n`;
   }
   l2Vlans.forEach(vlan => {
     config += `vlan create ${vlan.vlanId} name ${vlan.vlanName} type port-mstprstp 0\n`;
   });
 
   // I-SID mappings
-  config += '\n! Map VLANs to I-SIDs\n';
+  config += '\n# Map VLANs to I-SIDs\n';
   l2Vlans.forEach(vlan => {
     config += `vlan i-sid ${vlan.vlanId} ${vlan.isid}\n`;
   });
 
  // I-SID names
-  config += '\n! I-SID Names\n';
+  config += '\n# I-SID Names\n';
   l2Vlans.forEach(vlan => {
     config += `i-sid name ${vlan.isid} ${vlan.isidName}\n`;
   });
@@ -605,12 +706,12 @@ ${bannerBlock(switchData, settings)}
   // per design decision. The global SPBM enable is still required.
   if (settings.enableSpbMulticast === true) {
     config += `
-! IP Multicast over Fabric Connect - global enable (SPBM instance 1)
+# IP Multicast over Fabric Connect - global enable (SPBM instance 1)
 router isis
 spbm 1 multicast enable
 exit
 
-! IP Multicast config-lite per C-VLAN (routed SPB multicast, GRT scope)
+# IP Multicast config-lite per C-VLAN (routed SPB multicast, GRT scope)
 `;
     l2Vlans.forEach(vlan => {
       config += `interface vlan ${vlan.vlanId}
@@ -630,7 +731,7 @@ exit
   
   // Management configuration (using dynamic gateway based on site and mgmt vlan)
   config += `
-! Management Configuration
+# Management Configuration
 no mgmt vlan
 mgmt vlan ${mgmtVlanId}
 ip add ${mgmtIp}/${mgmtPrefix}
@@ -648,7 +749,7 @@ exit
       cmd => !(settings.cameraFaCapable === false && cmd.type === 'camera')
     );
     if (asCmds.length > 0) {
-      config += '! Auto-Sense Device Type Handling\n';
+      config += '# Auto-Sense Device Type Handling\n';
       asCmds.forEach(cmd => {
         config += cmd.command + '\n';
       });

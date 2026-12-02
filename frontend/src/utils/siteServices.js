@@ -53,7 +53,24 @@ const sameSubnet = (ipCidr, gw) => {
   return ((ipToInt(ip) & mask) >>> 0) === ((ipToInt(gw) & mask) >>> 0);
 };
 
-const uplinkFilled = (u) => !!u && ['vlanId', 'name', 'ip', 'port', 'nextHop'].some(k => String(u[k] ?? '').trim() !== '');
+const has = (v) => String(v ?? '').trim() !== '';
+const uplinkFilled = (u) => !!u && ['vlanId', 'name', 'ip', 'port', 'nextHop'].some(k => has(u[k]));
+// v2.19: an uplink is configured only when its "Configure uplink" box is
+// ticked AND it has a VLAN ID; anything else is "left out" and the config
+// says so in a comment. include undefined = legacy cfg (filled = configured).
+export const uplinkIncluded = (u) => !!u && (u.include === undefined ? uplinkFilled(u) : !!u.include);
+export const uplinkConfigured = (u) => uplinkIncluded(u) && has(u.vlanId);
+
+// What each service site leaves out - for the confirm on Continue and the
+// table hints. Returns [{ siteId, label, missing: [...] , all: bool }]
+export const uplinkLeftOut = (cfg, mode, coreSiteId, sites) =>
+  serviceSiteIds(mode, coreSiteId, sites.map(s => s.siteId)).flatMap(id => {
+    const label = (sites.find(s => s.siteId === id) || {}).label || `Site ${id}`;
+    const u = (cfg.sites[id] || {}).uplink || {};
+    if (!uplinkConfigured(u)) return [{ siteId: id, label, all: true, missing: ['VLAN ID', 'name', 'IP/prefix', 'port', 'gateway'] }];
+    const missing = [!has(u.ip) && 'IP/prefix', !has(u.port) && 'port', !has(u.nextHop) && 'gateway'].filter(Boolean);
+    return missing.length ? [{ siteId: id, label, all: false, missing }] : [];
+  });
 
 // VLAN names are a single WORD on the switch
 export const cleanVlanName = (name, fallback) =>
@@ -75,20 +92,26 @@ export const validateSiteServices = (cfg, mode, coreSiteId, sites, switches, vla
       gateways.push(s.onboardingIp.trim().split('/')[0]);
     }
     const u = s.uplink;
-    if (!uplinkFilled(u)) continue;
+    if (!uplinkIncluded(u) || !uplinkFilled(u)) continue;
     if (!hasCore) return `${who(id)} has an uplink but no L3 core switch`;
+    // Partial is fine (left-out fields become comments), but the pieces
+    // depend on each other: everything hangs off the VLAN, the gateway off the IP
+    if (!has(u.vlanId)) return `${who(id)}: the uplink needs its VLAN ID before the name, IP, port or gateway - or untick "Configure uplink"`;
+    if (has(u.nextHop) && !has(u.ip)) return `${who(id)}: the uplink gateway needs the uplink IP/prefix too`;
     const v = parseInt(u.vlanId);
     if (!(v >= 2 && v <= 4059)) return `${who(id)}: uplink VLAN must be 2-4059`;
     if ([ONBOARDING_VLAN, ONBOARDING_SECONDARY_VLAN].includes(v)) return `${who(id)}: VLAN ${v} is reserved for onboarding`;
     if (mode === 'extend' && v === FE_BROUTER_VLAN) return `${who(id)}: VLAN ${v} is reserved for the Fabric Extend ISP port`;
     if (projectVlans.includes(v)) return `${who(id)}: uplink VLAN ${v} is already a fabric VLAN in this project - the uplink needs its own VLAN`;
-    if (!/^\d+\/\d+(\/\d+)?$/.test(String(u.port || '').trim())) return `${who(id)}: uplink port must look like 1/48`;
-    if (!validCidr(u.ip)) return `${who(id)}: uplink IP must look like 10.254.253.42/24`;
-    if (!IP_RE.test(String(u.nextHop || '').trim())) return `${who(id)}: uplink next hop must be an IP address`;
-    if (!sameSubnet(u.ip.trim(), u.nextHop.trim())) return `${who(id)}: next hop ${u.nextHop} is not in ${u.ip}`;
-    if (u.ip.trim().split('/')[0] === u.nextHop.trim()) return `${who(id)}: uplink IP and next hop can't be the same`;
+    if (has(u.port) && !/^\d+\/\d+(\/\d+)?$/.test(String(u.port).trim())) return `${who(id)}: uplink port must look like 1/48`;
+    if (has(u.ip) && !validCidr(u.ip)) return `${who(id)}: uplink IP must look like 10.254.253.42/24`;
+    if (has(u.nextHop)) {
+      if (!IP_RE.test(String(u.nextHop).trim())) return `${who(id)}: uplink gateway must be an IP address`;
+      if (!sameSubnet(u.ip.trim(), u.nextHop.trim())) return `${who(id)}: gateway ${u.nextHop} is not in ${u.ip}`;
+      if (u.ip.trim().split('/')[0] === u.nextHop.trim()) return `${who(id)}: uplink IP and gateway can't be the same`;
+    }
     const fe = feCfg && feCfg.enabled && feCfg.sites ? feCfg.sites[id] : null;
-    if (mode === 'extend' && fe && String(fe.wanPort || '').trim() === String(u.port).trim()) {
+    if (mode === 'extend' && fe && has(u.port) && String(fe.wanPort || '').trim() === String(u.port).trim()) {
       return `${who(id)}: port ${u.port} is already the Fabric Extend ISP port - the uplink needs a different port`;
     }
   }
@@ -100,8 +123,8 @@ export const validateSiteServices = (cfg, mode, coreSiteId, sites, switches, vla
 // re-attached to the core of each site that should carry them.
 export const applySiteServices = (switches, cfg, mode, coreSiteId) => {
   const out = switches.map(sw => {
-    if (!sw.onboarding && !sw.uplink) return sw;
-    const { onboarding, uplink, ...rest } = sw;
+    if (!sw.onboarding && !sw.uplink && !sw.uplinkSkipped) return sw;
+    const { onboarding, uplink, uplinkSkipped, ...rest } = sw;
     return rest;
   });
   const siteIds = [...new Set(out.map(sw => sw.siteId))];
@@ -111,15 +134,19 @@ export const applySiteServices = (switches, cfg, mode, coreSiteId) => {
     const s = cfg.sites[id] || {};
     const patch = {};
     if (cfg.onboarding && validCidr(s.onboardingIp)) patch.onboarding = { ip: s.onboardingIp.trim() };
-    if (uplinkFilled(s.uplink)) {
+    const role = mode === 'siloed' ? 'isp' : 'firewall';
+    if (uplinkConfigured(s.uplink)) {
       const u = s.uplink;
-      const role = mode === 'siloed' ? 'isp' : 'firewall';
       patch.uplink = {
         role,
         vlanId: parseInt(u.vlanId),
         name: cleanVlanName(u.name, role === 'isp' ? 'ISP-WAN' : 'FW-Uplink'),
-        ip: u.ip.trim(), port: String(u.port).trim(), nextHop: u.nextHop.trim()
+        ip: String(u.ip ?? '').trim(), port: String(u.port ?? '').trim(), nextHop: String(u.nextHop ?? '').trim()
       };
+    } else {
+      // Left out on purpose: the core config gets a comment block with the
+      // commands to add later (configGenerator.js uplinkSkippedBlock)
+      patch.uplinkSkipped = { role };
     }
     if (Object.keys(patch).length) {
       const idx = out.indexOf(core);
@@ -141,9 +168,10 @@ export const siteServicesFromSwitches = (switches, settings = {}) => {
     const u = withUplink ? withUplink.uplink : null;
     cfg.sites[id] = {
       onboardingIp: withOnb ? withOnb.onboarding.ip : defaultOnboardingIp(id),
+      // ticked when the Excel file / a previous visit has uplink data
       uplink: u
-        ? { vlanId: u.vlanId ?? '', name: u.name || '', ip: u.ip || '', port: u.port || '', nextHop: u.nextHop || '' }
-        : { vlanId: '', name: '', ip: '', port: '', nextHop: '' }
+        ? { include: true, vlanId: u.vlanId ?? '', name: u.name || '', ip: u.ip || '', port: u.port || '', nextHop: u.nextHop || '' }
+        : { include: false, vlanId: '', name: '', ip: '', port: '', nextHop: '' }
     };
   });
   return cfg;

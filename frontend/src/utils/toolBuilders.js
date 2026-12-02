@@ -52,7 +52,7 @@ export function buildSnmp(f) {
   if (errors.length) return { errors: [...new Set(errors)] };
 
   const host = ip || '<SITE-ENGINE-IP>';
-  const hostNote = ip ? [] : ['! >>> Replace <SITE-ENGINE-IP> with your Site Engine IP address <<<'];
+  const hostNote = ip ? [] : ['# >>> Replace <SITE-ENGINE-IP> with your Site Engine IP address <<<'];
   const base = ['enable', 'configure terminal', ''];
   if (f.location.trim()) base.push(`snmp-server location ${word(f.location.trim())}`);
   if (f.contact.trim()) base.push(`snmp-server contact ${word(f.contact.trim())}`);
@@ -61,10 +61,10 @@ export function buildSnmp(f) {
   if (f.v2c) {
     const v2 = [...base];
     if (f.location.trim() || f.contact.trim()) v2.push('');
-    v2.push('! SNMPv2c communities - secname links each to a default group (UG p.3485)');
+    v2.push('# SNMPv2c communities - secname links each to a default group (UG p.3485)');
     v2.push(`snmp-server community ${f.roCommunity.trim()} index faceRO secname readview`);
     if (f.rwCommunity.trim()) v2.push(`snmp-server community ${f.rwCommunity.trim()} index faceRW secname initialview`);
-    v2.push('', '! SNMPv2c traps to Site Engine (CmdRef p.660)', ...hostNote, `snmp-server host ${host} v2c readview`, '', 'save config');
+    v2.push('', '# SNMPv2c traps to Site Engine (CmdRef p.660)', ...hostNote, `snmp-server host ${host} v2c readview`, '', 'save config');
     blocks.push({ title: '1 · SNMPv2c — paste as one block', text: v2.join('\n') });
   }
 
@@ -72,14 +72,14 @@ export function buildSnmp(f) {
     const group = f.v3Access === 'ro' ? f.v3Group.trim() : 'initial';
     if (f.v3Access === 'ro') {
       const g = [...(f.v2c ? ['enable', 'configure terminal'] : base), ''];
-      g.push('! SNMPv3 read-only group (CmdRef p.657-658) - verify on your first switch');
+      g.push('# SNMPv3 read-only group (CmdRef p.657-658) - verify on your first switch');
       g.push(`snmp-server group ${group} "" auth-priv read-view root`);
       g.push(`snmp-server group ${group} "" auth-priv notify-view root`);
       blocks.push({ title: `${blocks.length + 1} · SNMPv3 group — paste as one block`, text: g.join('\n') });
     }
     const needsBase = !f.v2c && f.v3Access !== 'ro';
     const u = [...(needsBase ? base : ['enable', 'configure terminal']), ''];
-    u.push(`! SNMPv3 user: SHA authentication + AES privacy, ${f.v3Access === 'ro' ? `read-only group "${group}"` : 'full access via the default "initial" group'} (UG p.3486)`);
+    u.push(`# SNMPv3 user: SHA authentication + AES privacy, ${f.v3Access === 'ro' ? `read-only group "${group}"` : 'full access via the default "initial" group'} (UG p.3486)`);
     u.push(`snmp-server user ${f.v3User.trim()} group ${group} sha aes`);
     if (f.inlineAnswers) u.push(f.authPw, f.authPw, f.privPw, f.privPw);
     blocks.push({
@@ -91,7 +91,7 @@ export function buildSnmp(f) {
     });
     blocks.push({
       title: `${blocks.length + 1} · SNMPv3 traps to Site Engine`,
-      text: ['configure terminal', '', '! SNMPv3 traps (CmdRef p.662)', ...hostNote, `snmp-server host ${host} v3 authPriv ${f.v3User.trim()}`, '', 'save config'].join('\n')
+      text: ['configure terminal', '', '# SNMPv3 traps (CmdRef p.662)', ...hostNote, `snmp-server host ${host} v3 authPriv ${f.v3User.trim()}`, '', 'save config'].join('\n')
     });
   }
   return { errors: [], blocks };
@@ -125,7 +125,7 @@ export function buildVlan(f) {
 
   if (f.mode === 'add') {
     const net = parseCidr(f.subnet);
-    const l3 = ['enable', 'configure terminal', '', `! Add VLAN ${vlan} (${f.vlanName.trim()}) to site ${site} - L3 core`];
+    const l3 = ['enable', 'configure terminal', '', `# Add VLAN ${vlan} (${f.vlanName.trim()}) to site ${site} - L3 core`];
     l3.push(`vlan create ${vlan} name ${f.vlanName.trim()} type port-mstprstp 0`);
     l3.push(`vlan i-sid ${vlan} ${isid}`);
     l3.push(`i-sid name ${isid} ${isidName}`);
@@ -136,15 +136,15 @@ export function buildVlan(f) {
     l3.push('exit', '', 'save config');
     blocks.push({ title: '1 · L3 core of the site', text: l3.join('\n'), note: `Gateway ${net.gateway} (${net.network}/${net.len}), I-SID ${isid}.` });
 
-    const l2 = ['enable', 'configure terminal', '', `! Add VLAN ${vlan} (${f.vlanName.trim()}) to site ${site} - L2 access`];
+    const l2 = ['enable', 'configure terminal', '', `# Add VLAN ${vlan} (${f.vlanName.trim()}) to site ${site} - L2 access`];
     l2.push(`vlan create ${vlan} name ${f.vlanName.trim()} type port-mstprstp 0`);
     l2.push(`vlan i-sid ${vlan} ${isid}`);
     l2.push(`i-sid name ${isid} ${isidName}`);
-    if (f.multicast) l2.push('', '! IP Multicast config-lite (GRT) - same as FACE-generated access configs', `interface vlan ${vlan}`, 'mvpn-isid 0', 'ip spb-multicast enable', 'exit');
+    if (f.multicast) l2.push('', '# IP Multicast config-lite (GRT) - same as FACE-generated access configs', `interface vlan ${vlan}`, 'mvpn-isid 0', 'ip spb-multicast enable', 'exit');
     l2.push('', 'save config');
     blocks.push({ title: '2 · Every L2 access switch at the site', text: l2.join('\n'), note: 'Skip this on the access switches if it is an SSID VLAN delivered by Fabric Attach (Extreme wireless).' });
   } else {
-    const warn = `! Removes VLAN ${vlan} / I-SID ${isid} - make sure no ports or devices still use it`;
+    const warn = `# Removes VLAN ${vlan} / I-SID ${isid} - make sure no ports or devices still use it`;
     blocks.push({
       title: '1 · Every switch at the site (access switches first, L3 core last)',
       text: ['enable', 'configure terminal', '', warn, `no i-sid name ${isid}`, `vlan delete ${vlan}`, '', 'save config'].join('\n'),
@@ -177,19 +177,19 @@ export function buildPorts(f) {
   let note = '';
 
   if (f.mode === 'autosense') {
-    out.push(`! Ports ${ports}: back to Auto-sense (FACE default)`, intf, 'auto-sense enable', ...extras, 'no shutdown', 'exit');
+    out.push(`# Ports ${ports}: back to Auto-sense (FACE default)`, intf, 'auto-sense enable', ...extras, 'no shutdown', 'exit');
     note = 'Turning Auto-sense on resets these ports to defaults - any static VLAN or MLT config on them is removed (UG p.35).';
   } else if (f.mode === 'access') {
     const v = vlans[0];
-    out.push(`! Ports ${ports}: static untagged access in VLAN ${v}`, intf, 'no auto-sense enable', ...extras, 'no shutdown', 'exit');
+    out.push(`# Ports ${ports}: static untagged access in VLAN ${v}`, intf, 'no auto-sense enable', ...extras, 'no shutdown', 'exit');
     out.push(`vlan members remove 1 ${ports}`, `vlan members add ${v} ${ports}`, intf, `default-vlan-id ${v}`, 'exit');
     note = `VLAN ${v} must already exist on this switch (with its I-SID). Turning Auto-sense off returns the ports to VLAN 1 first, then they are moved into VLAN ${v}.`;
   } else if (f.mode === 'trunk') {
-    out.push(`! Ports ${ports}: 802.1Q tagged for VLAN ${vlans.join(', ')}`, intf, 'no auto-sense enable', 'encapsulation dot1q', ...extras, 'no shutdown', 'exit');
+    out.push(`# Ports ${ports}: 802.1Q tagged for VLAN ${vlans.join(', ')}`, intf, 'no auto-sense enable', 'encapsulation dot1q', ...extras, 'no shutdown', 'exit');
     vlans.forEach(v => out.push(`vlan members add ${v} ${ports}`));
     note = 'Each VLAN must already exist on this switch (with its I-SID). For an uplink to another fabric switch you do not need this - Auto-sense forms the fabric link on its own.';
   } else {
-    out.push(`! Ports ${ports}: administratively down`, intf, ...extras, 'shutdown', 'exit');
+    out.push(`# Ports ${ports}: administratively down`, intf, ...extras, 'shutdown', 'exit');
     note = 'Ports stay down until "no shutdown". Auto-sense setting is left as is.';
   }
   out.push('', 'save config');
@@ -229,17 +229,17 @@ export function buildCorePair(f) {
 
   const mask = cidrMask(len);
   const forSwitch = (me, peer) => {
-    const out = ['enable', 'configure terminal', '', `! ===== ${me.name}: vIST with ${peer.name} =====`];
-    out.push('! Peer system ID - required for SMLT over SPB (CmdRef p.804)');
+    const out = ['enable', 'configure terminal', '', `# ===== ${me.name}: vIST with ${peer.name} =====`];
+    out.push('# Peer system ID - required for SMLT over SPB (CmdRef p.804)');
     out.push('router isis', `spbm 1 smlt-peer-system-id ${peer.sysId.toLowerCase()}`, 'exit', '');
-    out.push('! vIST VLAN - its I-SID must not be used anywhere else (UG p.2685)');
+    out.push('# vIST VLAN - its I-SID must not be used anywhere else (UG p.2685)');
     out.push(`vlan create ${vist} name vIST type port-mstprstp 0`, `vlan i-sid ${vist} ${isid}`);
     out.push(`interface vlan ${vist}`, `ip address ${me.ip} ${mask}`, 'exit', '');
     out.push(`virtual-ist peer-ip ${peer.ip} vlan ${vist}`);
     smlts.forEach(s => {
       const ports = s.ports.replace(/\s/g, '');
       const v = vlanList(s.vlans);
-      out.push('', `! SMLT ${s.mlt}${s.desc ? ` - ${s.desc}` : ''}: ports ${ports}, VLAN ${v.join(', ')}`);
+      out.push('', `# SMLT ${s.mlt}${s.desc ? ` - ${s.desc}` : ''}: ports ${ports}, VLAN ${v.join(', ')}`);
       out.push(`interface gigabitEthernet ${ports}`, 'no auto-sense enable', 'exit');
       out.push(`mlt ${s.mlt} enable`, `mlt ${s.mlt} member ${ports}`);
       if (v.length > 1 || s.tagged) out.push(`mlt ${s.mlt} encapsulation dot1q`);
