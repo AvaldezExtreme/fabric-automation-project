@@ -4,6 +4,8 @@ import BulkImportModal from '../components/BulkImportModal';
 import { FE_MTU_NOTE, FE_PLATFORM_NOTE, validateFabricExtend, applyFabricExtend, cfgFromSwitches, feEndpointIds } from '../utils/fabricExtend.js';
 import { generateWebPassword, WEB_PASSWORD_RE } from '../utils/webPassword.js';
 import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSiteServices, applySiteServices, siteServicesFromSwitches, ONBOARDING_VLAN, ONBOARDING_ISID } from '../utils/siteServices.js';
+import IspRoutingPanel from '../components/IspRoutingPanel.jsx';
+import { defaultIspRouting, validateIspRouting, cleanIspRouting } from '../utils/ispRouting.js';
 
 function Configure({ data, onNext, onError }) {
   // Initialize from saved/previous data so revisiting this step (or resuming
@@ -87,6 +89,8 @@ function Configure({ data, onNext, onError }) {
     const cur = prev.sites[siteId] || {};
     return { ...prev, sites: { ...prev.sites, [siteId]: { ...cur, uplink: { ...(cur.uplink || {}), ...patch } } } };
   });
+  // Routing toward the ISP (siloed sites only, one setting per district)
+  const [ispRouting, setIspRouting] = useState(() => ({ ...defaultIspRouting(), ...((data.settings || {}).ispRouting || {}) }));
   // Fabric Extend is on exactly when the interconnect says so (and 2+ sites)
   const feEff = { ...feCfg, enabled: interconnect === 'extend' && feSites.length >= 2 };
   const svcSiteIds = serviceSiteIds(interconnect, feCfg.hubSiteId, feSites.map(s => s.siteId));
@@ -199,6 +203,23 @@ function Configure({ data, onNext, onError }) {
         return;
       }
 
+      const siloed = interconnect === 'siloed';
+      if (siloed && ispRouting.protocol !== 'none') {
+        const routeErr = validateIspRouting(ispRouting, svcSiteIds);
+        if (routeErr) {
+          onError(`Routing toward the ISP: ${routeErr}`);
+          return;
+        }
+        const withUplink = svcSiteIds.filter(id => {
+          const u = (svc.sites[id] || {}).uplink || {};
+          return ['vlanId', 'ip', 'port', 'nextHop'].every(k => String(u[k] ?? '').trim() !== '');
+        });
+        if (withUplink.length === 0) {
+          onError('Routing toward the ISP needs an uplink: fill in the uplink (VLAN, IP, port, gateway) for each site');
+          return;
+        }
+      }
+
       onNext({
         ...data,
         // FE tunnels, onboarding gateways and uplinks live on the site cores;
@@ -208,7 +229,8 @@ function Configure({ data, onNext, onError }) {
         serialMap: structuredSerialMap,
         settings: {
           ...settings, ssidVlanIds, segmentedVrf: segVrf.enabled ? segVrf : null,
-          siteInterconnect: interconnect, coreSiteId: feCfg.hubSiteId, onboardingGateway: svc.onboarding
+          siteInterconnect: interconnect, coreSiteId: feCfg.hubSiteId, onboardingGateway: svc.onboarding,
+          ispRouting: siloed ? cleanIspRouting(ispRouting) : null
         },
         skipSerials
       });
@@ -631,7 +653,7 @@ function Configure({ data, onNext, onError }) {
         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', maxWidth: '900px' }}>
           The <strong>onboarding gateway</strong> puts an IP on onboarding VLAN {ONBOARDING_VLAN} (I-SID {ONBOARDING_ISID}) so new switches get DHCP, find Site Engine,
           and Site Engine pushes their final IP config. There is one per fabric: {interconnect === 'siloed' ? 'siloed, so every site core gets one.' : 'one fabric, so only the core site gets it.'}
-          {' '}The <strong>uplink</strong> is the routed hand-off out of the fabric ({interconnect === 'siloed' ? 'the VLAN facing the ISP at each site' : 'the VLAN facing the firewall at the core site'}); its gateway becomes the default route. Leave the uplink blank if you don't need it.
+          {' '}The <strong>uplink</strong> is the routed hand-off out of the fabric ({interconnect === 'siloed' ? 'the VLAN facing the ISP at each site' : 'the VLAN facing the firewall at the core site'}); its gateway becomes the default route{interconnect === 'siloed' ? ' unless the ISP routing below is OSPF, RIP or BGP' : ''}. Leave the uplink blank if you don't need it.
         </p>
         <label style={{ fontSize: '0.9rem', cursor: 'pointer', fontWeight: 600 }}>
           <input type="checkbox" checked={!!svc.onboarding} onChange={e => setSvc({ ...svc, onboarding: e.target.checked })} />
@@ -667,6 +689,17 @@ function Configure({ data, onNext, onError }) {
           The Uplink columns (U-Y) in the Excel template pre-fill this table.
         </div>
       </div>
+
+      {interconnect === 'siloed' && feSites.length >= 2 && (
+        <div style={{ marginBottom: '2rem' }}>
+          <h3>🛣️ Routing toward the ISP</h3>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem', maxWidth: '900px' }}>
+            How each siloed site's core exchanges routes with the ISP over its uplink. One setting for the whole district.
+            With OSPF, RIP or BGP every route comes from the ISP, so there's no static default route.
+          </p>
+          <IspRoutingPanel value={ispRouting} onChange={setIspRouting} vlans={vlanServices} />
+        </div>
+      )}
 
       <div style={{ marginBottom: '2rem' }}>
         <h3>🛡️ Segmented VRF (Fabric Engine 9.4+)</h3>

@@ -106,6 +106,170 @@ auto-sense onboarding i-sid 15999999
 `;
 };
 
+// Routing toward the ISP on a siloed site (settings.ispRouting, one setting
+// per district, chosen on the Configure step). Only for a core whose uplink
+// faces the ISP. Claudio's rules (2026-12-02): None -> static default only;
+// Static -> static default + listed routes; OSPF/RIP/BGP -> everything comes
+// from the protocol, no static default. Ticked VLAN subnets are injected into
+// the protocol; the management CLIP is redistributed (route-map limited to
+// the /32) so Site Engine can reach the switch across the ISP.
+// FE 9.4 sources:
+//   OSPF  CmdRef p.643 (router ospf), p.891 (router-id), p.863 (area),
+//         p.867 (as-boundary-router), p.890 (redistribute direct),
+//         p.1877-1883 (ip ospf area/enable/network/digest-key/primary-digest-key/
+//         authentication-type), UG p.2786-2788 (order, digest key first)
+//   RIP   CmdRef p.644 (router rip enable), p.1893-1898 (ip rip enable,
+//         default-listen, supply, send/receive version), UG p.3158-3159
+//   BGP   CmdRef p.640 (router bgp <as> enable), p.38-53 (neighbor, remote-as,
+//         MD5-authentication, password, enable, network), p.67 (router-id),
+//         p.55 (redistribute direct), UG p.574-589
+//   CLIP  UG p.154 (redistribute CLIP Management Instance), CmdRef p.1154
+//         (route-map / match network), ip prefix-list, p.1182-1190 (apply)
+const routedVlansFor = (switchData, settings) => {
+  if (settings.segmentedVrf && settings.segmentedVrf.enabled) return []; // VLANs live in the VRF, not the GRT
+  return (switchData.vlans || []).flatMap(vlan => {
+    if (switchData.routedAccess && !vlan.closet) return [];
+    const subnet = vlan.subnet;
+    if (!subnet || String(subnet).toLowerCase() === 'nan') return [];
+    const [network, cidr] = String(subnet).split('/');
+    if (!network || !cidr) return [];
+    const mask = cidrToNetmask(cidr);
+    const net = network.split('.').map((o, i) => parseInt(o) & parseInt(mask.split('.')[i])).join('.');
+    return [{ vlanId: vlan.vlanId, name: vlan.vlanName, network: net, prefix: cidr, mask }];
+  });
+};
+
+export const usesDynamicIspRouting = (switchData, settings = {}) =>
+  !!(switchData.uplink && switchData.uplink.role === 'isp' && settings.ispRouting
+    && ['ospf', 'rip', 'bgp'].includes(settings.ispRouting.protocol));
+
+const ispRoutingBlock = (switchData, settings, clipIp) => {
+  const r = settings.ispRouting;
+  const u = switchData.uplink;
+  if (!r || !u || u.role !== 'isp') return '';
+  if (r.protocol === 'static') {
+    const rows = (r.staticRoutes || []).filter(x => x.prefix);
+    if (!rows.length) return '';
+    return `
+! ============================================
+! Static routes toward the ISP
+! ============================================
+${rows.map(x => { const [net, len] = x.prefix.split('/'); return `ip route ${net} ${cidrToNetmask(len)} ${x.nextHop || u.nextHop} weight 1`; }).join('\n')}
+
+`;
+  }
+  if (!['ospf', 'rip', 'bgp'].includes(r.protocol)) return '';
+
+  const adv = routedVlansFor(switchData, settings).filter(v => !(r.advertise && r.advertise[v.vlanId] === false));
+  const notAdv = routedVlansFor(switchData, settings).filter(v => r.advertise && r.advertise[v.vlanId] === false);
+  const advNote = `! Advertised VLAN subnets: ${adv.length ? adv.map(v => `${v.vlanId} (${v.network}/${v.prefix})`).join(', ') : 'none'}`
+    + (notAdv.length ? `\n! Not advertised: VLAN ${notAdv.map(v => v.vlanId).join(', ')}` : '');
+  const clipPolicy = `
+! Management CLIP ${clipIp}/32 - redistributed so Site Engine can reach it
+! across the ISP (the route-map keeps every other direct route out)
+ip prefix-list MGMT-CLIP ${clipIp}/32
+route-map MGMT-CLIP 1
+permit
+match network MGMT-CLIP
+enable
+exit
+`;
+  let out = `
+! ============================================
+! Routing toward the ISP - ${r.protocol.toUpperCase()} (no static default route; the ISP supplies the routes)
+! PLEASE CONFIRM THE PROTOCOL SETTINGS WITH THE ISP BEFORE LOADING
+${advNote}
+! ============================================
+`;
+
+  if (r.protocol === 'ospf') {
+    const area = r.ospfArea || '0.0.0.0';
+    out += clipPolicy + `
+router ospf
+router-id ${clipIp}
+as-boundary-router enable
+${area !== '0.0.0.0' ? `area ${area}\n` : ''}redistribute direct
+redistribute direct route-map MGMT-CLIP
+redistribute direct enable
+exit
+router ospf enable
+
+! Uplink to the ISP - OSPF neighbor${r.md5 ? ', MD5 authentication' : ''}
+interface vlan ${u.vlanId}
+ip ospf area ${area}
+${r.md5 ? `ip ospf digest-key ${r.md5KeyId} key ${r.md5Key}
+ip ospf primary-digest-key ${r.md5KeyId}
+ip ospf authentication-type message-digest
+` : ''}ip ospf enable
+exit
+`;
+    adv.forEach(v => {
+      out += `
+interface vlan ${v.vlanId}
+ip ospf area ${area}
+ip ospf network passive
+ip ospf enable
+exit
+`;
+    });
+    out += '\nip ospf apply redistribute direct\n\n';
+  }
+
+  if (r.protocol === 'rip') {
+    out += clipPolicy + `
+router rip
+redistribute direct
+redistribute direct route-map MGMT-CLIP
+redistribute direct enable
+exit
+router rip enable
+
+! Uplink to the ISP - RIPv2, accept the ISP default route
+interface vlan ${u.vlanId}
+ip rip send version rip2
+ip rip receive version rip2
+ip rip default-listen enable
+ip rip enable
+exit
+`;
+    // RIP on the VLAN puts its subnet in RIP; no supply = no updates sent
+    // toward the users (the passive-interface equivalent)
+    adv.forEach(v => {
+      out += `
+interface vlan ${v.vlanId}
+no ip rip supply enable
+ip rip enable
+exit
+`;
+    });
+    out += '\nip rip apply redistribute direct\n\n';
+  }
+
+  if (r.protocol === 'bgp') {
+    const localAs = r.asPerSite ? String(Number(r.localAs) + Number(switchData.siteId || 0)) : String(r.localAs);
+    const nbr = r.bgpNeighbor || u.nextHop;
+    const fourByte = Number(localAs) > 65535 || Number(r.remoteAs) > 65535;
+    out += clipPolicy + `
+${fourByte ? 'router bgp as-4-byte enable\n' : ''}router bgp ${localAs} enable
+router bgp
+router-id ${clipIp}
+neighbor ${nbr}
+neighbor ${nbr} remote-as ${r.remoteAs}
+${r.md5 ? `neighbor ${nbr} MD5-authentication enable
+neighbor password ${nbr} ${r.md5Key}
+` : ''}neighbor ${nbr} enable
+${adv.map(v => `network ${v.network}/${v.prefix}`).join('\n')}${adv.length ? '\n' : ''}redistribute direct
+redistribute direct route-map MGMT-CLIP
+redistribute direct enable
+exit
+
+ip bgp apply redistribute direct
+
+`;
+  }
+  return out;
+};
+
 export const generateL3Config = (switchData, settings = {}) => {
   const siteId = switchData.siteId;
   const switchName = switchData.name;
@@ -317,8 +481,15 @@ exit
 
 `;
 
-  // Default route (only if provided)
-  if (gatewayEnabled === 'yes') {
+  config += ispRoutingBlock(switchData, settings, mgmtClipIp.split('/')[0]);
+
+  // Default route (only if provided). OSPF/RIP/BGP toward the ISP means the
+  // ISP supplies every route, so no static default (Claudio, 2026-12-02).
+  if (usesDynamicIspRouting(switchData, settings)) {
+    config += `! Default Route - learned from ${settings.ispRouting.protocol.toUpperCase()} (no static default)
+
+`;
+  } else if (gatewayEnabled === 'yes') {
     config += `! Default Route
 ip route 0.0.0.0 0.0.0.0 ${defaultGateway} weight 1
 
@@ -493,6 +664,7 @@ save config
 
 const cidrToNetmask = (cidr) => {
   const num = parseInt(cidr);
+  if (num === 0) return '0.0.0.0'; // JS shifts mod 32: << 32 would give /32
   const mask = (0xffffffff << (32 - num)) >>> 0;
   return [
     (mask >>> 24) & 0xff,
