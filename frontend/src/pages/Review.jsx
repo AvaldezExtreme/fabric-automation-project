@@ -8,8 +8,12 @@
 import React, { useState } from 'react';
 import { isMdfSwitch, buildClosetTopology } from '../utils/closetTopology.js';
 import { isFaDelivered, faDeliveredCount, FA_TOOLTIP } from '../utils/faDelivered.js';
+import ValidationPanel from '../components/ValidationPanel.jsx';
 
-function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
+// v2.20: Review & Validate - the fabric validation runs at the top and re-runs
+// after every edit. Errors block Serials & Download; warnings pass with a
+// confirm. Topology is optional and always reachable.
+function Review({ data, onNext, onBack, onGoTo, onError, onUpdate, onEditingChange }) {
   const [switches, setSwitches] = useState(data.switches);
   const [selectedName, setSelectedName] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -29,8 +33,29 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
 
   const selectedSwitch = switches.find(s => s.name === selectedName) || null;
 
-  const handleNext = () => {
-    onNext({ ...data, switches });
+  const [validation, setValidation] = useState(null);
+  const [warnAck, setWarnAck] = useState('');
+  const vErrors = validation ? validation.checks.filter(c => c.type === 'error') : [];
+  const vWarnings = validation ? validation.checks.filter(c => c.type === 'warning') : [];
+
+  const toTopology = () => onNext({ ...data, switches });
+  const toDownload = () => {
+    if (editing) return;
+    if (!validation) {
+      if (!window.confirm('Validation has not finished (or could not run).\n\nContinue to Serials & Download anyway?')) return;
+    } else if (vErrors.length) {
+      onError(`${vErrors.length} validation error${vErrors.length === 1 ? '' : 's'} must be fixed before downloading: ${vErrors.map(c => c.check).join(', ')}`);
+      return;
+    } else if (vWarnings.length) {
+      const sig = vWarnings.map(c => c.check + c.message).join('|');
+      if (sig !== warnAck) {
+        const list = vWarnings.map(c => `- ${c.check}: ${c.message}`).join('\n');
+        if (!window.confirm(`${vWarnings.length} warning${vWarnings.length === 1 ? '' : 's'} - make sure each is intentional:\n\n${list.length > 1200 ? list.slice(0, 1200) + '...' : list}\n\nContinue to Serials & Download?`)) return;
+        setWarnAck(sig);
+      }
+    }
+    if (onGoTo) onGoTo('Download', { ...data, switches });
+    else onNext({ ...data, switches });
   };
 
   const startEdit = () => {
@@ -166,30 +191,24 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
     </React.Fragment>
   );
 
+  const l3n = switches.filter(sw => sw.type === 'L3').length;
   return (
-    <div className="page-review">
-      <h2>Step 3: Review Network Topology</h2>
-      <p className="page-description">
-        Review extracted configuration — click a switch, then ✏️ Edit to fix anything without going back to Excel
-      </p>
+    <div className="flow page-review">
+      <ValidationPanel switches={switches} settings={data.settings} districtName={data.districtName} onResult={setValidation} />
 
-      <div className="grid grid-3" style={{ marginBottom: '2rem' }}>
-        <div className="stat-card">
-          <div className="stat-value">{Object.keys(siteGroups).length}</div>
-          <div className="stat-label">Sites</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{switches.filter(s => isMdfSwitch(s)).length}</div>
-          <div className="stat-label">MDF Switches</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{switches.filter(s => !isMdfSwitch(s)).length}</div>
-          <div className="stat-label">Access Switches</div>
-        </div>
+      <div className="flow-strip">
+        <div className="flow-stat"><b>{Object.keys(siteGroups).length}</b><span>Sites</span></div>
+        <div className="flow-stat"><b>{switches.length}</b><span>Switches</span></div>
+        <div className="flow-stat"><b>{switches.filter(sw => isMdfSwitch(sw)).length}</b><span>MDF / distribution</span></div>
+        <div className="flow-stat"><b>{switches.filter(sw => !isMdfSwitch(sw)).length}</b><span>Access</span></div>
+        <div className="flow-stat"><b>{l3n}</b><span>Layer 3</span></div>
       </div>
 
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>🏢 Network Hierarchy</h3>
+      <div className="flow-toolbar">
+        <span><strong style={{ color: 'var(--text-primary)' }}>Network hierarchy</strong> · click a switch to inspect it, then Edit to fix names, VLANs, subnets or I-SIDs. Validation re-runs after every save.</span>
+      </div>
+
+      <div style={{ marginBottom: '1rem' }}>
         <div className="hierarchy-view">
           {Object.entries(siteGroups).map(([site, sws]) => (
             <div key={site} className="card">
@@ -207,7 +226,7 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
                       {mdfList.length > 0 && (
                         <div style={{ marginBottom: '1rem' }}>
                           <strong style={{ color: 'var(--extreme-violet)' }}>
-                            🏛️ Distribution — {topo.mdfKey} ({mdfList.length} switch{mdfList.length === 1 ? '' : 'es'}):
+                            Distribution - {topo.mdfKey} ({mdfList.length} switch{mdfList.length === 1 ? '' : 'es'})
                           </strong>
                           <div style={{ marginLeft: '1rem', marginTop: '0.5rem' }}>
                             {mdfList.map(renderSwitchItem)}
@@ -218,7 +237,7 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
                       {topo.accessClosets.length > 0 && (
                         <div style={{ marginBottom: '1rem' }}>
                           <strong style={{ color: 'var(--extreme-violet)' }}>
-                            🚪 Access Closets ({topo.accessClosets.length}):
+                            Access closets ({topo.accessClosets.length})
                           </strong>
                           {topo.accessClosets.map(closetKey => {
                             const list = topo.closets.get(closetKey);
@@ -244,18 +263,21 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
         </div>
       </div>
 
-      <div style={{ background: '#fef3c7', padding: '1rem', borderRadius: '0.5rem', marginBottom: '2rem', color: '#92400e' }}>
-        <strong>💡 Tip:</strong> Click any switch to inspect it right where it sits — use ✏️ Edit to fix names, VLANs, subnets, or I-SIDs. Your edits flow into the generated configs.
-      </div>
-
-      <button onClick={handleNext} className="btn btn-primary" disabled={editing}>
-        ✓ Generate Configurations
-      </button>
-      {editing && (
-        <span style={{ marginLeft: '12px', fontSize: '0.85rem', color: '#92400e' }}>
-          Save or cancel your edit first
+      <div className="flow-footer">
+        <span className={`flow-footer-note${vErrors.length ? ' err' : ''}`}>
+          {editing ? 'Save or cancel your edit first'
+            : vErrors.length ? `Fix ${vErrors.length} error${vErrors.length === 1 ? '' : 's'} to unlock the download`
+            : vWarnings.length ? `${vWarnings.length} warning${vWarnings.length === 1 ? '' : 's'} - you'll confirm before continuing`
+            : validation ? 'All checks passed' : 'Validating...'}
         </span>
-      )}
+        <div className="flow-footer-actions">
+          <button type="button" className="flow-btn ghost" onClick={onBack} disabled={editing}>← Design</button>
+          <button type="button" className="flow-btn" onClick={toTopology} disabled={editing}>View topology <span style={{ fontWeight: 500, opacity: 0.75 }}>(optional)</span></button>
+          <button type="button" className="flow-btn primary" onClick={toDownload} disabled={editing || vErrors.length > 0}>
+            Serials & Download <span className="arrow">→</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 
@@ -264,35 +286,29 @@ function Review({ data, onNext, onError, onUpdate, onEditingChange }) {
     return (
         <div style={{ margin: '0.25rem 0 1rem 1rem', padding: '1rem', background: 'var(--card-bg)', border: '1px solid var(--extreme-violet)', borderRadius: '0.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0 }}>📊 Switch Details: {selectedSwitch.name}</h3>
+            <h3 style={{ margin: 0 }}>{selectedSwitch.name}</h3>
             {!editing ? (
-              <button onClick={startEdit} className="btn btn-primary" style={{ padding: '8px 18px' }}>
-                ✏️ Edit
-              </button>
+              <button onClick={startEdit} className="flow-btn primary">Edit</button>
             ) : (
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={saveEdit} className="btn btn-primary" style={{ padding: '8px 18px', background: '#059669' }}>
-                  💾 Save
-                </button>
-                <button onClick={cancelEdit} className="btn" style={{ padding: '8px 18px', background: '#e5e7eb' }}>
-                  Cancel
-                </button>
+                <button onClick={saveEdit} className="flow-btn primary">Save</button>
+                <button onClick={cancelEdit} className="flow-btn ghost">Cancel</button>
               </div>
             )}
           </div>
 
           {editing && (
-            <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '0.75rem', color: '#92400e', fontSize: '0.9rem' }}>
-              ✏️ <strong>You are editing.</strong> Your changes are NOT kept yet — click <strong>💾 Save</strong> to keep them, or <strong>Cancel</strong> to discard. Leaving this page without saving will lose them.
+            <div className="flow-callout warn">
+              <span><strong>You are editing.</strong> Your changes are not kept yet - click <strong>Save</strong> to keep them, or <strong>Cancel</strong> to discard. Leaving this page without saving will lose them.</span>
             </div>
           )}
           {justSaved && !editing && (
-            <div style={{ background: '#d1fae5', border: '1px solid #6ee7b7', padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '0.75rem', color: '#065f46', fontSize: '0.9rem' }}>
-              ✅ <strong>Your edited data has been saved</strong> and is now part of the project — configs, topology, and exports will use it. Tip: click the header <strong>💾 Save Project</strong> to also write it to your project file.
+            <div className="flow-callout ok">
+              <span><strong>Saved.</strong> Your edit is part of the project and validation has re-run - configs, topology and exports will use it. Use the header Save Project button to also write it to your project file.</span>
             </div>
           )}
 
-          <div className="card">
+          <div className="card" style={{ marginTop: '0.75rem' }}>
             {!editing ? (
               <div className="grid grid-3">
                 <div><strong>Type:</strong> {selectedSwitch.type}</div>

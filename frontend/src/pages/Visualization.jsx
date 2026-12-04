@@ -489,10 +489,10 @@ function Visualization({ data, onNext, onBack }) {
       {/* Navigation */}
       <div style={styles.navButtons}>
         <button onClick={onBack} style={styles.backBtn}>
-          ← Back
+          ← Review & Validate
         </button>
         <button onClick={() => onNext(data)} style={styles.nextBtn}>
-          Test & Verify →
+          Serials & Download →
         </button>
       </div>
     </div>

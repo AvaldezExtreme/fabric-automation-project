@@ -116,7 +116,7 @@
   border: none;
   cursor: pointer;
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-weight: 500;
   font-size: 0.9rem;
   transition: all 200ms cubic-bezier(0.22, 1, 0.36, 1);

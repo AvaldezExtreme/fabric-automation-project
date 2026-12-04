@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Roboto+Mono:wght@400;500&display=swap');
 
 :root {
   --extreme-violet: #7519F9;
@@ -23,7 +23,7 @@
   background: var(--canvas-bg);
   padding: 0;
   margin: 0;
-  font-family: 'Roboto', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 /* ============ HEADER ============ */
@@ -38,8 +38,8 @@
 .visualization-header h2 {
   margin: 0 0 0.5rem 0;
   font-size: 1.75rem;
-  font-weight: 800;
-  font-family: 'Montserrat', sans-serif;
+  font-weight: 700;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   letter-spacing: -0.5px;
 }
 
@@ -75,7 +75,7 @@
   background: rgba(255, 255, 255, 0.1);
   color: white;
   font-size: 0.9rem;
-  font-family: 'Roboto', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   transition: all var(--transition);
 }
 
@@ -128,7 +128,7 @@
   font-size: 0.9rem;
   font-weight: 600;
   transition: all var(--transition);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .zoom-btn:hover {
@@ -146,7 +146,7 @@
   text-align: center;
   font-weight: 600;
   font-size: 0.85rem;
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .physics-toggle {
@@ -255,7 +255,7 @@
 .site-card-title h3 {
   margin: 0;
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 1.1rem;
   font-weight: 700;
   letter-spacing: -0.3px;
@@ -286,14 +286,14 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
   font-weight: 600;
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .stat-value {
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--extreme-violet);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 /* ============ TOPOLOGY CONTAINER ============ */
@@ -339,7 +339,7 @@
   grid-column: 1 / -1;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 0.9rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -382,7 +382,7 @@
 .switches-section h4 {
   margin: 0;
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 0.9rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -430,7 +430,7 @@
   font-size: 0.75rem;
   color: white;
   flex-shrink: 0;
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .switch-item.l3 .switch-badge {
@@ -449,7 +449,7 @@
 .switch-name {
   font-weight: 600;
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 0.9rem;
   white-space: nowrap;
   overflow: hidden;
@@ -496,7 +496,7 @@
 
 .details-header h3 {
   margin: 0 0 0.5rem 0;
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 1.15rem;
   font-weight: 700;
   letter-spacing: -0.3px;
@@ -511,7 +511,7 @@
   color: white;
   background: rgba(255, 255, 255, 0.2);
   border: 1px solid rgba(255, 255, 255, 0.3);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .details-content {
@@ -544,7 +544,7 @@
 
 .detail-row strong {
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 0.85rem;
 }
 
@@ -571,7 +571,7 @@
 
 .vlan-list h4 {
   margin: 0;
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-size: 0.85rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -606,7 +606,7 @@
 }
 
 .vlan-id {
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   font-weight: 700;
   color: var(--extreme-cyan);
   font-size: 0.8rem;
@@ -625,7 +625,7 @@
 
 .vlan-info strong {
   color: var(--text-primary);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
 }
 
 .vlan-subnet {
@@ -722,7 +722,7 @@
   font-weight: 600;
   cursor: pointer;
   transition: all var(--transition);
-  font-family: 'Montserrat', sans-serif;
+  font-family: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   letter-spacing: -0.3px;
 }
 

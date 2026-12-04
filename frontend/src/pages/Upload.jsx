@@ -184,7 +184,7 @@ function Upload({ onNext, onError, onOpenProject }) {
 
       <div className="start-label">
         <h2>How do you want to start?</h2>
-        <span>Every path lands on the same Configure step - nothing is locked in.</span>
+        <span>Every path lands on the same Design step - nothing is locked in.</span>
       </div>
 
       {/* ===== Three ways in ===== */}

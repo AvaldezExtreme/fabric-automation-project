@@ -1,15 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import tokenService from '../services/tokenService.js';
 import BulkImportModal from '../components/BulkImportModal';
+import { runFabricValidation } from '../components/ValidationPanel.jsx';
 
 // Serial numbers (v2.19): asked here, right before the package is built,
-// unless they were already entered on Configure Settings - then this step
+// unless they were already entered on the Design step - then this step
 // only shows a summary (Claudio: "if I select it on design then it should
 // not show up on download").
 const serialText = (v) => (typeof v === 'string' ? v : (v && (v.serial || v.serialNumber)) || '');
 
-function Export({ data, onNext, onBack, onUpdate }) {
+function Export({ data, onBack, onUpdate, onGoTo }) {
   const [loading, setLoading] = useState(false);
+  // Safety net: errors block the package here too (e.g. a project opened
+  // straight onto this step). null = not checked yet / couldn't run.
+  const [valErrors, setValErrors] = useState(null);
+  useEffect(() => {
+    let live = true;
+    runFabricValidation(data.switches, data.settings)
+      .then(r => { if (live) setValErrors(r.checks.filter(c => c.type === 'error')); })
+      .catch(() => { if (live) setValErrors(null); });
+    return () => { live = false; };
+  }, [data.switches, data.settings]);
+  const blocked = Array.isArray(valErrors) && valErrors.length > 0;
+  const goTo = (name) => (onGoTo ? onGoTo(name) : onBack && onBack());
   const [expandedSites, setExpandedSites] = useState({});
   const savedSerialCount = data.serialMap ? Object.keys(data.serialMap).length : 0;
   const fromConfigure = data.serialsFrom === 'configure' || (data.serialsFrom === undefined && savedSerialCount > 0);
@@ -100,6 +113,10 @@ function Export({ data, onNext, onBack, onUpdate }) {
   };
 
   const downloadAllFiles = async () => {
+    if (blocked) {
+      alert(`${valErrors.length} validation error${valErrors.length === 1 ? '' : 's'} must be fixed first - go back to Review & Validate.`);
+      return;
+    }
     const skip = serialCount === 0;
     if (serialCount < totalSwitches) {
       const missingN = totalSwitches - serialCount;
@@ -248,116 +265,87 @@ function Export({ data, onNext, onBack, onUpdate }) {
 
   const siteSwitches = {};
   data.switches?.forEach(sw => {
-    if (!siteSwitches[sw.siteId]) {
-      siteSwitches[sw.siteId] = {
-        location: sw.location,
-        switches: []
-      };
-    }
+    if (!siteSwitches[sw.siteId]) siteSwitches[sw.siteId] = { location: sw.location, switches: [] };
     siteSwitches[sw.siteId].switches.push(sw);
   });
 
   const l3Count = data.switches?.filter(s => s.type === 'L3').length || 0;
   const l2Count = data.switches?.filter(s => s.type === 'L2').length || 0;
+  const district = data.districtName || 'District';
+  const fileBase = district.replace(/[^A-Za-z0-9_-]+/g, '') || 'District'; // as siteEngineTemplate.js names it
+  const serialsBase = district.replace(/\s+/g, ''); // as generate.js names it
+  const hasSerials = serialCount > 0;
+  const totalFiles = l3Count + l2Count + 2 + (hasSerials ? 2 : 0);
+  const siteCount = Object.keys(siteSwitches).length;
+  const visibleSwitches = (data.switches || []).filter(sw => !serialFilter || sw.name.toLowerCase().includes(serialFilter.toLowerCase()));
+
+  const fileRow = (icon, title, detail, dim) => (
+    <div className={`dl-file${dim ? ' dim' : ''}`}>
+      <span className="flow-icon">{icon === "csv" ? <span className="flow-icon-text">CSV</span> : <img src={`/icons/${icon}.svg`} alt="" />}</span>
+      <span><strong>{title}</strong><small>{detail}</small></span>
+      <span className={`flow-pill ${dim ? 'muted' : 'ok'}`}>{dim ? 'Needs serials' : 'Included'}</span>
+    </div>
+  );
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
-      {/* Export Summary */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '1rem' }}>📦 Export Summary</h2>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: '1rem'
-        }}>
-          <div style={{ padding: '1rem', background: '#f0f0f0', borderRadius: '6px', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>Total Sites</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{Object.keys(siteSwitches).length}</div>
-          </div>
-          <div style={{ padding: '1rem', background: '#f0f0f0', borderRadius: '6px', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>L3 Switches</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#7519F9' }}>{l3Count}</div>
-          </div>
-          <div style={{ padding: '1rem', background: '#f0f0f0', borderRadius: '6px', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>L2 Switches</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#06b6d4' }}>{l2Count}</div>
-          </div>
-          <div style={{ padding: '1rem', background: '#f0f0f0', borderRadius: '6px', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>Total Switches</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{data.switches?.length || 0}</div>
-          </div>
-        </div>
+    <div className="flow page-export">
+      <div className="flow-strip">
+        <div className="flow-stat"><b>{siteCount}</b><span>Site{siteCount === 1 ? '' : 's'}</span></div>
+        <div className="flow-stat"><b>{l3Count}</b><span>Layer 3</span></div>
+        <div className="flow-stat"><b>{l2Count}</b><span>Layer 2</span></div>
+        <div className="flow-stat"><b>{serialCount}<span style={{ fontSize: '1rem', color: 'var(--text-secondary)' }}> / {totalSwitches}</span></b><span>Serial numbers</span></div>
+        <div className="flow-stat"><b>{totalFiles}</b><span>Files in the ZIP</span></div>
       </div>
 
-      {/* Expected Files */}
-      <div style={{
-        padding: '1.5rem',
-        background: '#eff6ff',
-        border: '1px solid #bfdbfe',
-        borderRadius: '6px',
-        marginBottom: '2rem',
-        color: '#1e40af'
-      }}>
-        <strong>📊 Files to Download (in ZIP):</strong>
-        <div style={{ marginTop: '0.75rem', fontSize: '0.95rem', lineHeight: '1.8' }}>
-          📄 <strong>{l3Count} L3 .txt files</strong> (one per L3 switch)<br/>
-          📄 <strong>{l2Count} L2 .txt files</strong> (one per L2 switch)<br/>
-          ⚙️ <strong>1 Site Engine config template</strong> (.cfg - one for the whole district)<br/>
-          📊 <strong>{serialCount > 0 ? '3 .csv files' : '1 .csv file'}</strong> ({serialCount > 0 ? 'Site Engine onboarding CSV + Serials + Management IPs (mgmt.csv)' : 'Site Engine onboarding CSV - Serials CSV and mgmt.csv need serial numbers'})
-        </div>
-        <div style={{ marginTop: '1rem', fontSize: '0.9rem', fontWeight: 'bold', color: '#059669' }}>
-          ✓ Total: {l3Count + l2Count + (serialCount > 0 ? 4 : 2)} files
-        </div>
-      </div>
-
-      {/* Serial numbers - right before the download (mgmt.csv and the Site Engine CSV use them) */}
+      {/* Serial numbers - right before the package (mgmt.csv and the Site Engine CSV use them) */}
       {fromConfigure ? (
-        <div style={{ padding: '0.9rem 1.2rem', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '6px', marginBottom: '2rem', color: '#15803d', fontSize: '0.92rem' }}>
-          ✓ <strong>Serial numbers entered on Configure Settings</strong> ({serialCount} of {totalSwitches}). To change them, go back to Configure Settings.
+        <div className="flow-callout ok">
+          <span><strong>Serial numbers entered on Design</strong> ({serialCount} of {totalSwitches}). To change them, go back to{' '}
+            <button type="button" className="flow-link" onClick={() => goTo('Design')}>Design</button>.</span>
         </div>
       ) : (
-        <div style={{ padding: '1.25rem 1.5rem', background: 'var(--card-bg, #fff)', border: '1px solid #c4b5fd', borderRadius: '8px', marginBottom: '2rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-            <div>
-              <h2 style={{ fontSize: '1.15rem', margin: 0 }}>🔢 Serial numbers</h2>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary, #6b7280)', marginTop: '4px' }}>
-                Used by mgmt.csv, the Serials CSV and the Site Engine onboarding CSV. Optional - missing ones become TBD placeholders.
-              </div>
+        <section id="sec-serials" className="flow-section open">
+          <div className="flow-section-head static">
+            <span className="flow-icon"><img src="/icons/switch.svg" alt="" /></span>
+            <span style={{ minWidth: 0 }}>
+              <span className="flow-title">Serial numbers</span>
+              <span className="flow-summary">Used by mgmt.csv, the Serials CSV and the Site Engine onboarding CSV. Optional - missing ones become TBD placeholders.</span>
+            </span>
+            <span className={`flow-pill ${serialCount === totalSwitches ? 'ok' : ''}`}>{serialCount} / {totalSwitches}</span>
+            <span />
+          </div>
+          <div className="flow-section-body">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              {totalSwitches > 12
+                ? <input type="search" className="flow-input" style={{ width: '260px' }} placeholder="Filter switches..." value={serialFilter} onChange={e => setSerialFilter(e.target.value)} />
+                : <span />}
+              <span style={{ display: 'flex', gap: '8px' }}>
+                {serialCount > 0 && <button type="button" className="flow-btn ghost" onClick={() => { if (window.confirm('Clear every serial number on this step?')) updateSerials({}); }}>Clear</button>}
+                <button type="button" className="flow-btn" onClick={() => setShowBulk(true)}>Import CSV / Excel</button>
+              </span>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: 700, color: serialCount === totalSwitches ? '#15803d' : '#7519F9' }}>{serialCount} / {totalSwitches}</span>
-              <button className="btn btn-secondary btn-small" onClick={() => setShowBulk(true)}>📤 Import CSV / Excel</button>
-              {serialCount > 0 && <button className="btn btn-secondary btn-small" onClick={() => { if (window.confirm('Clear every serial number on this step?')) updateSerials({}); }}>Clear</button>}
+            <div className="flow-progress"><div style={{ width: `${totalSwitches ? Math.round(serialCount / totalSwitches * 100) : 0}%` }} /></div>
+            <div className="dl-serial-table">
+              <table className="table">
+                <thead><tr><th>Switch</th><th>Type</th><th>Site</th><th>Serial number</th></tr></thead>
+                <tbody>
+                  {visibleSwitches.map(sw => (
+                    <tr key={sw.name}>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem' }}>{sw.name}</td>
+                      <td>{sw.type}</td>
+                      <td>{sw.siteId}</td>
+                      <td>
+                        <input type="text" className="flow-input" style={{ width: '210px' }} placeholder="e.g. JA072336G-00237" value={serials[sw.name] || ''}
+                          aria-label={`Serial number for ${sw.name}`}
+                          onChange={e => updateSerials({ ...serials, [sw.name]: e.target.value })} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
-          <div style={{ height: '6px', background: '#e5e7eb', borderRadius: '3px', overflow: 'hidden', margin: '0.9rem 0' }}>
-            <div style={{ width: `${totalSwitches ? Math.round(serialCount / totalSwitches * 100) : 0}%`, height: '100%', background: '#7519F9', transition: 'width 0.2s' }} />
-          </div>
-          {totalSwitches > 12 && (
-            <input type="search" placeholder="Filter switches..." value={serialFilter} onChange={e => setSerialFilter(e.target.value)}
-              style={{ width: '260px', padding: '6px 10px', border: '1px solid var(--border-color, #d1d5db)', borderRadius: '6px', marginBottom: '0.6rem', background: 'var(--card-bg, #fff)', color: 'var(--text-primary, #111)' }} />
-          )}
-          <div style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border-color, #e5e7eb)', borderRadius: '6px' }}>
-            <table className="table" style={{ margin: 0 }}>
-              <thead><tr><th>Switch</th><th>Type</th><th>Site</th><th>Serial number</th></tr></thead>
-              <tbody>
-                {(data.switches || []).filter(sw => !serialFilter || sw.name.toLowerCase().includes(serialFilter.toLowerCase())).map(sw => (
-                  <tr key={sw.name}>
-                    <td style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{sw.name}</td>
-                    <td>{sw.type}</td>
-                    <td>{sw.siteId}</td>
-                    <td>
-                      <input type="text" placeholder="e.g. JA072336G-00237" value={serials[sw.name] || ''}
-                        aria-label={`Serial number for ${sw.name}`}
-                        onChange={e => updateSerials({ ...serials, [sw.name]: e.target.value })}
-                        style={{ width: '200px', padding: '4px 8px', border: '1px solid var(--border-color, #d1d5db)', borderRadius: '6px', background: 'var(--card-bg, #fff)', color: 'var(--text-primary, #111)', fontSize: '0.85rem' }} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        </section>
       )}
       {showBulk && (
         <BulkImportModal
@@ -367,160 +355,72 @@ function Export({ data, onNext, onBack, onUpdate }) {
         />
       )}
 
-      {/* Download Button */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '1rem' }}>📥 Download Configuration Package</h2>
-        <button
-          onClick={downloadAllFiles}
-          disabled={loading}
-          style={{
-            width: '100%',
-            padding: '1.5rem',
-            background: '#7519F9',
-            color: 'white',
-            border: 'none',
-            borderRadius: '6px',
-            fontSize: '1.1rem',
-            fontWeight: 'bold',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            opacity: loading ? 0.7 : 1
-          }}
-        >
-          {loading ? '⏳ Creating ZIP...' : '📦 Download All Files (ZIP)'}
-        </button>
-        <p style={{ marginTop: '1rem', fontSize: '0.9rem', color: '#6b7280' }}>
-          All files organized by site in a single ZIP file: <strong>{data.districtName || 'District'}-Configs.zip</strong>
-        </p>
-      </div>
-
-      {/* File Structure Info */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-        gap: '1rem',
-        marginBottom: '2rem'
-      }}>
-        <div style={{
-          padding: '1rem',
-          background: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          borderRadius: '6px',
-          color: '#1e40af'
-        }}>
-          <div style={{ fontWeight: '700', marginBottom: '0.5rem' }}>📁 ZIP Structure</div>
-          <div style={{ fontSize: '0.85rem', fontFamily: 'monospace' }}>
-            District-Configs.zip<br/>
-            ├── SiteA/<br/>
-            │   └── switch1_L3_config.txt ...<br/>
-            ├── SiteB/ ...<br/>
-            ├── SiteEngine/<br/>
-            │   ├── District-Template.cfg<br/>
-            │   └── District-SiteEngine.csv<br/>
-            ├── District-Serials.csv<br/>
-            └── mgmt.csv
-          </div>
+      {/* The package */}
+      <div className="dl-package">
+        <div className="dl-files">
+          <h3>What's in the package</h3>
+          <p>One ZIP, with a folder per site and a SiteEngine folder for the onboarding workflows.</p>
+          {fileRow('switch', `${l3Count + l2Count} switch configs (${l3Count} L3 · ${l2Count} L2)`, 'One .txt per switch, in a folder per site - paste on the console or push from Site Engine')}
+          {fileRow('cloud', 'Site Engine config template', `SiteEngine/${fileBase}-Template.cfg - for the Apply Config Template workflow`)}
+          {fileRow('cloud-local', 'Site Engine onboarding CSV', `SiteEngine/${fileBase}-SiteEngine.csv - indexed by serial number${serialCount < totalSwitches ? ', TBD where one is missing' : ''}`)}
+          {fileRow('csv', 'mgmt.csv', hasSerials ? `Serial number → management IP for ${serialCount} switch${serialCount === 1 ? '' : 'es'}` : 'Serial number → management IP', !hasSerials)}
+          {fileRow('csv', 'Serials CSV', `${serialsBase}-Serials.csv`, !hasSerials)}
         </div>
-
-        <div style={{
-          padding: '1rem',
-          background: '#f0fdf4',
-          border: '1px solid #86efac',
-          borderRadius: '6px',
-          color: '#15803d'
-        }}>
-          <div style={{ fontWeight: '700', marginBottom: '0.5rem' }}>✅ Ready for Deployment</div>
-          <div style={{ fontSize: '0.9rem' }}>
-            Console configs organized by site. The SiteEngine folder holds one config template and one CSV for the whole district - copy both to /root on Site Engine for the onboarding and Apply Config Template workflows.
+        <div className="dl-cta">
+          <div>
+            <h3>{blocked ? 'Fix validation errors first' : 'Ready to generate'}</h3>
+            <p>{totalFiles} files · <code>{district}-Configs.zip</code></p>
           </div>
+          {blocked && (
+            <div className="dl-blocked">
+              {valErrors.length} validation error{valErrors.length === 1 ? '' : 's'}: {valErrors.map(c => c.check).join(', ')}.{' '}
+              <button type="button" className="flow-link" style={{ color: '#fff', textDecoration: 'underline' }} onClick={() => goTo('Review')}>Go to Review & Validate</button>
+            </div>
+          )}
+          <button type="button" className="flow-btn primary big" onClick={downloadAllFiles} disabled={loading || blocked}>
+            {loading ? 'Building the ZIP…' : <>Download the package <span className="arrow">↓</span></>}
+          </button>
+          <p style={{ fontSize: '0.8rem' }}>Copy the SiteEngine folder to /root on Site Engine for the onboarding and Apply Config Template workflows.</p>
         </div>
       </div>
 
-      {/* Sites List */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h3 style={{ fontSize: '1rem', marginBottom: '1rem' }}>
-          📍 Configured Sites ({Object.keys(siteSwitches).length})
-        </h3>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-          gap: '1rem'
-        }}>
-          {Object.entries(siteSwitches).map(([siteId, siteInfo]) => {
-            const isExpanded = expandedSites[siteId];
-            const l3s = siteInfo.switches.filter(s => s.type === 'L3').length;
-            const l2s = siteInfo.switches.filter(s => s.type === 'L2').length;
-            return (
-              <div key={siteId} style={{
-                background: 'white',
-                border: '1px solid #e5e7eb',
-                borderRadius: '6px',
-                overflow: 'hidden'
-              }}>
-                <div
-                  onClick={() => setExpandedSites({ ...expandedSites, [siteId]: !isExpanded })}
-                  style={{
-                    padding: '1rem',
-                    background: '#f9f9f9',
-                    cursor: 'pointer',
-                    fontWeight: 'bold',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center'
-                  }}
-                >
-                  <div>
-                    <div>Site {siteId}</div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 'normal', color: '#6b7280' }}>
-                      {siteInfo.location}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 'normal' }}>
-                    {l3s} L3 • {l2s} L2
-                  </div>
-                  <span>{isExpanded ? '▼' : '▶'}</span>
+      {/* Sites */}
+      <div className="flow-toolbar" style={{ marginTop: '22px' }}>
+        <strong style={{ color: 'var(--text-primary)' }}>Sites in this package ({siteCount})</strong>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
+        {Object.entries(siteSwitches).map(([siteId, siteInfo]) => {
+          const isExpanded = expandedSites[siteId];
+          const l3s = siteInfo.switches.filter(s => s.type === 'L3');
+          const l2s = siteInfo.switches.filter(s => s.type === 'L2');
+          return (
+            <div key={siteId} className={`flow-section${isExpanded ? ' open' : ''}`} style={{ marginBottom: 0 }}>
+              <button type="button" className="flow-section-head" style={{ gridTemplateColumns: 'minmax(0, 1fr) auto 20px', padding: '12px 16px' }}
+                aria-expanded={!!isExpanded} onClick={() => setExpandedSites({ ...expandedSites, [siteId]: !isExpanded })}>
+                <span style={{ minWidth: 0 }}>
+                  <span className="flow-title" style={{ fontSize: '0.95rem' }}>Site {siteId}</span>
+                  <span className="flow-summary">{siteInfo.location}</span>
+                </span>
+                <span className="flow-pill">{l3s.length} L3 · {l2s.length} L2</span>
+                <svg className="flow-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 7.5l5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
+              {isExpanded && (
+                <div className="flow-section-body" style={{ padding: '10px 16px 14px', fontSize: '0.82rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+                  {[...l3s, ...l2s].map(sw => <div key={sw.name}>{sw.name}_{sw.type}_config.txt</div>)}
                 </div>
-
-                {isExpanded && (
-                  <div style={{ padding: '1rem', background: '#fafafa', borderTop: '1px solid #e5e7eb', fontSize: '0.9rem', color: '#6b7280', lineHeight: '1.8' }}>
-                    ✓ {l3s} × L3_config.txt<br/>
-                    ✓ {l2s} × L2_config.txt
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {/* Navigation */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}>
-        <button
-          onClick={onBack}
-          style={{
-            padding: '0.75rem 1.5rem',
-            background: '#e5e7eb',
-            border: 'none',
-            borderRadius: '6px',
-            cursor: 'pointer',
-            fontWeight: 'bold'
-          }}
-        >
-          ← Back to Review
-        </button>
-        <button
-          onClick={() => onNext(data)}
-          style={{
-            padding: '0.75rem 1.5rem',
-            background: '#7519F9',
-            color: 'white',
-            border: 'none',
-            borderRadius: '6px',
-            cursor: 'pointer',
-            fontWeight: 'bold'
-          }}
-        >
-          → Continue to Validation
-        </button>
+      <div className="flow-footer">
+        <span className="flow-footer-note">{blocked ? 'Validation errors block the download' : hasSerials ? `${serialCount} of ${totalSwitches} serial numbers entered` : 'No serial numbers yet - optional'}</span>
+        <div className="flow-footer-actions">
+          <button type="button" className="flow-btn ghost" onClick={() => goTo('Review')}>← Review & Validate</button>
+          <button type="button" className="flow-btn" onClick={() => goTo('Topology')}>Topology <span style={{ fontWeight: 500, opacity: 0.75 }}>(optional)</span></button>
+          <button type="button" className="flow-btn primary" onClick={downloadAllFiles} disabled={loading || blocked}>Download the package <span className="arrow">↓</span></button>
+        </div>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { FE_MTU_NOTE, FE_PLATFORM_NOTE, validateFabricExtend, applyFabricExtend,
 import { generateWebPassword, WEB_PASSWORD_RE } from '../utils/webPassword.js';
 import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSiteServices, applySiteServices, siteServicesFromSwitches, uplinkLeftOut, ONBOARDING_VLAN, ONBOARDING_ISID } from '../utils/siteServices.js';
 import IspRoutingPanel from '../components/IspRoutingPanel.jsx';
+import FlowSection from '../components/FlowSection.jsx';
 import { defaultIspRouting, validateIspRouting, cleanIspRouting } from '../utils/ispRouting.js';
 
 function Configure({ data, onNext, onError }) {
@@ -133,6 +134,32 @@ function Configure({ data, onNext, onError }) {
     return { ...prev, sites };
   });
 
+  // ---- Design step layout (v2.20): collapsible sections ----
+  // Wizard projects already answered "how are the sites connected", so that
+  // section starts collapsed with the wizard's answer as its summary.
+  const fromWizard = !!(data.settings && data.settings.fabricArchitecture);
+  const [openSecs, setOpenSecs] = useState(() => ({
+    connect: !fromWizard, uplinks: true, routing: true, system: false,
+    environment: false, banner: false, segvrf: false, serials: hasSavedSerials
+  }));
+  const toggleSec = (id) => setOpenSecs(prev => ({ ...prev, [id]: !prev[id] }));
+  const setAllSecs = (on) => setOpenSecs(prev => Object.fromEntries(Object.keys(prev).map(k => [k, on])));
+  // A validation error opens (and scrolls to) the section that needs fixing
+  const fail = (sec, msg) => {
+    setOpenSecs(prev => ({ ...prev, [sec]: true }));
+    setTimeout(() => {
+      const el = document.getElementById(`sec-${sec}`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Some browsers skip smooth scrolling (reduced motion, background tabs) - make sure it lands
+      setTimeout(() => {
+        const top = el.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start' });
+      }, 700);
+    }, 60);
+    onError(msg);
+  };
+
   const handleSerialChange = (switchName, value) => {
     setSerialMap({
       ...serialMap,
@@ -180,7 +207,7 @@ function Configure({ data, onNext, onError }) {
         const serial = serialMap[sw.name];
         if (!serial || (typeof serial === 'string' && serial.trim() === '') || 
             (typeof serial === 'object' && (!serial.serial || serial.serial.trim() === ''))) {
-          onError(`Serial number required for switch: ${sw.name}`);
+          fail('serials', `Serial number required for switch: ${sw.name} - or clear them here and add them on Serials & Download`);
           return false;
         }
       }
@@ -219,25 +246,25 @@ function Configure({ data, onNext, onError }) {
       console.log('DEBUG Configure: structuredSerialMap =', structuredSerialMap);
 
       if (!WEB_PASSWORD_RE.test(String(settings.webPassword || '').trim())) {
-        onError('Web server password: 8-20 characters, letters, digits and @ # * only');
+        fail('system', 'Web server password: 8-20 characters, letters, digits and @ # * only');
         return;
       }
 
       const segErr = validateSegVrf(segVrf, vlanServices);
       if (segErr) {
-        onError(segErr);
+        fail('segvrf', segErr);
         return;
       }
 
       const feErr = validateFabricExtend(feEff, feSites, data.switches, vlanServices.map(v => v.vlanId));
       if (feErr) {
-        onError(feErr);
+        fail('connect', feErr);
         return;
       }
 
       const svcErr = validateSiteServices(svcEff, interconnect, feCfg.hubSiteId, feSites, data.switches, vlanServices.map(v => v.vlanId), feEff);
       if (svcErr) {
-        onError(svcErr);
+        fail('uplinks', svcErr);
         return;
       }
 
@@ -245,7 +272,7 @@ function Configure({ data, onNext, onError }) {
       if (siloed && ispRouting.protocol !== 'none') {
         const routeErr = validateIspRouting(ispRouting, svcSiteIds);
         if (routeErr) {
-          onError(`Routing toward the ISP: ${routeErr}`);
+          fail('routing', `Routing toward the ISP: ${routeErr}`);
           return;
         }
       }
@@ -289,6 +316,7 @@ function Configure({ data, onNext, onError }) {
   };
 
   const handleSelectSerialMode = (mode) => {
+    setSkipSerials(false);
     setSerialMode(mode);
     if (mode === 'bulk') {
       setShowBulkModal(true);
@@ -305,314 +333,55 @@ function Configure({ data, onNext, onError }) {
     return Math.round((filled / data.switches.length) * 100);
   };
 
+  // ---- one-line summaries for the collapsed sections ----
+  const has = (v) => String(v ?? '').trim() !== '';
+  const sec = {};
+  const icTitle = (INTERCONNECTS.find(o => o.key === interconnect) || {}).title || interconnect;
+  const coreLabel = (feSites.find(x => x.siteId === feCfg.hubSiteId) || {}).label;
+  sec.connect = feSites.length < 2 ? 'Single site - its core gets the onboarding gateway and the uplink'
+    : `${fromWizard ? 'Set in the wizard: ' : ''}${icTitle}${interconnect !== 'siloed' && coreLabel ? ` · core site ${coreLabel}` : ''}`;
+  const leftOutNow = uplinkLeftOut(svcEff, interconnect, feCfg.hubSiteId, feSites);
+  const upTotal = svcSiteIds.length;
+  const upMissing = leftOutNow.filter(x => !x.all).length;
+  const upOut = leftOutNow.filter(x => x.all).length;
+  sec.uplinks = `${svc.onboarding ? 'Onboarding gateway on' : 'No onboarding gateway'} · uplinks: ${upTotal - upMissing - upOut} of ${upTotal} complete${upMissing ? `, ${upMissing} partial` : ''}${upOut ? `, ${upOut} left out` : ''}`;
+  const routeName = { none: 'None - static default via the uplink', static: 'Static routes', ospf: 'OSPF', rip: 'RIPv2', bgp: 'BGP' }[ispRouting.protocol] || ispRouting.protocol;
+  const pwOk = WEB_PASSWORD_RE.test(String(settings.webPassword || '').trim());
+  sec.system = `DHCP relay ${[settings.dhcpServer1, settings.dhcpServer2].filter(has).join(', ') || 'not set'} · web password ${pwOk ? 'set' : 'needs fixing'}`;
+  sec.environment = `Wireless: ${settings.extremeWireless === true ? `Extreme FA (${ssidVlanIds.length} SSID VLAN${ssidVlanIds.length === 1 ? '' : 's'})` : 'other'} · cameras: ${settings.cameraFaCapable !== false ? 'FA-capable' : 'other'} · multicast ${settings.enableSpbMulticast !== false ? 'on' : 'off'}`;
+  sec.banner = has(settings.motdText) ? `"${settings.motdText.trim()}"` : 'Site name only (default)';
+  sec.segvrf = segVrf.enabled ? `On · VRF ${segVrf.vrfName || '(name needed)'}` : 'Off';
+  const serialText = (v) => (typeof v === 'string' ? v : (v && (v.serial || v.serialNumber)) || '');
+  const serialsHere = Object.values(serialMap).filter(v => serialText(v).trim()).length;
+  const serialsOnDownload = data.serialsFrom === 'download' && data.serialMap ? Object.keys(data.serialMap).length : 0;
+  sec.serials = serialMode ? `${serialsHere} of ${data.switches.length} entered here`
+    : serialsOnDownload ? `${serialsOnDownload} entered on Serials & Download - they stay there`
+    : 'Add them here, or on Serials & Download right before you download';
+
+  const sites = feSites.length;
   return (
-    <div className="page-configure">
-      <h2>Step 2: Configure Serial Numbers & Settings</h2>
-      <p className="page-description">Enter hardware serial numbers and system settings</p>
-
-      <div className="grid grid-2" style={{ marginBottom: '2rem' }}>
-        <div className="stat-card">
-          <div className="stat-value">{data.switches.length}</div>
-          <div className="stat-label">Switches Found</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{data.switches.filter(s => s.type === 'L3').length}</div>
-          <div className="stat-label">Layer 3 Switches</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{data.switches.filter(s => s.type === 'L2').length}</div>
-          <div className="stat-label">Layer 2 Switches</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-value">{data.vlanCount}</div>
-          <div className="stat-label">Total VLANs</div>
-        </div>
+    <div className="flow page-configure">
+      <div className="flow-strip">
+        <div className="flow-stat"><b>{sites}</b><span>Site{sites === 1 ? '' : 's'}</span></div>
+        <div className="flow-stat"><b>{data.switches.length}</b><span>Switches</span></div>
+        <div className="flow-stat"><b>{data.switches.filter(sw => sw.type === 'L3').length}</b><span>Layer 3</span></div>
+        <div className="flow-stat"><b>{data.switches.filter(sw => sw.type === 'L2').length}</b><span>Layer 2</span></div>
+        <div className="flow-stat"><b>{vlanServices.length}</b><span>VLANs</span></div>
       </div>
 
-      {/* SERIAL CONFIGURATION */}
-      {!skipSerials && !serialMode && (
-        <div style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f0f9ff', borderRadius: '0.5rem', border: '1px solid #0ea5e9' }}>
-          <h3 style={{ marginTop: 0 }}>Serial Numbers (Optional)</h3>
-          <p style={{ marginBottom: '1.5rem', color: '#6b7280' }}>
-            Enter them here now, or on the <strong>Download Files</strong> step right before you download. If you enter them here, the Download step won't ask again.
-            {data.serialsFrom === 'download' && data.serialMap && Object.keys(data.serialMap).length > 0 && (
-              <><br /><strong>{Object.keys(data.serialMap).length} serial number(s) already entered on the Download step</strong> - they stay there.</>
-            )}
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-            <button
-              onClick={() => handleSelectSerialMode('manual')}
-              style={{
-                padding: '1rem',
-                border: '1px solid #e5e7eb',
-                borderRadius: '6px',
-                background: 'white',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                textAlign: 'center'
-              }}
-              onMouseEnter={(e) => e.target.style.background = '#f9fafb'}
-              onMouseLeave={(e) => e.target.style.background = 'white'}
-            >
-              <div style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>✎</div>
-              <div style={{ fontWeight: '600', fontSize: '0.9rem' }}>Manual Entry</div>
-              <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: '0.25rem' }}>
-                Type each serial number
-              </div>
-            </button>
-
-            <button
-              onClick={() => handleSelectSerialMode('bulk')}
-              style={{
-                padding: '1rem',
-                border: '1px solid #e5e7eb',
-                borderRadius: '6px',
-                background: 'white',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                textAlign: 'center'
-              }}
-              onMouseEnter={(e) => e.target.style.background = '#f9fafb'}
-              onMouseLeave={(e) => e.target.style.background = 'white'}
-            >
-              <div style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>📤</div>
-              <div style={{ fontWeight: '600', fontSize: '0.9rem' }}>Bulk Import</div>
-              <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: '0.25rem' }}>
-                Upload CSV or Excel
-              </div>
-            </button>
-          </div>
-
-          <div style={{ borderTop: '1px solid #d1d5db', paddingTop: '1.5rem' }}>
-            <button
-              onClick={handleSkipSerials}
-              style={{
-                padding: '0.75rem 1.5rem',
-                background: 'none',
-                border: '1px solid #d1d5db',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                color: '#6b7280',
-                fontSize: '0.9rem'
-              }}
-            >
-              Skip - I'll add them on the Download step
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* SKIPPED SERIALS STATE */}
-      {skipSerials && (
-        <div style={{ marginBottom: '2rem', padding: '1rem', background: '#fef3c7', borderRadius: '0.5rem', border: '1px solid #f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <strong>Serial numbers: on the Download step</strong>
-            <p style={{ margin: '0.5rem 0 0 0', color: '#6b7280', fontSize: '0.9rem' }}>
-              You'll be asked for them right before downloading. mgmt.csv needs them; without serials the Site Engine CSV gets TBD placeholders.
-            </p>
-          </div>
-          <button
-            onClick={() => setSkipSerials(false)}
-            className="btn btn-secondary btn-small"
-          >
-            Add Serials
-          </button>
-        </div>
-      )}
-
-      {/* MANUAL ENTRY MODE */}
-      {serialMode === 'manual' && (
-        <div style={{ marginBottom: '2rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ margin: 0 }}>Serial Numbers</h3>
-            <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>
-              Progress: <strong>{getSerialProgress()}%</strong>
-            </div>
-          </div>
-          <p style={{ marginBottom: '1rem', color: '#6b7280' }}>Enter the hardware serial number for each switch:</p>
-
-          <div style={{ marginBottom: '1rem' }}>
-            <div style={{
-              width: '100%',
-              height: '8px',
-              background: '#e5e7eb',
-              borderRadius: '4px',
-              overflow: 'hidden'
-            }}>
-              <div style={{
-                width: `${getSerialProgress()}%`,
-                height: '100%',
-                background: '#7519F9',
-                transition: 'width 0.2s'
-              }}></div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
-            <button
-              onClick={() => { setSerialMode(null); setSerialMap({}); }}
-              className="btn btn-secondary btn-small"
-            >
-              ← Change Input Method
-            </button>
-            <button
-              onClick={() => setShowBulkModal(true)}
-              className="btn btn-primary btn-small"
-            >
-              📤 Or Use Bulk Import
-            </button>
-          </div>
-          
-          {data.switches.map((sw) => {
-            const serial = serialMap[sw.name];
-            const serialValue = typeof serial === 'string' ? serial : (serial?.serial || '');
-            
-            return (
-              <div key={sw.name} className="form-group">
-                <label>
-                  {sw.name}
-                  <span style={{ fontSize: '0.85rem', marginLeft: '0.5rem', color: '#6b7280' }}>
-                    ({sw.type} - Site {sw.siteId})
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., JA072336G-00237"
-                  value={serialValue}
-                  onChange={(e) => handleSerialChange(sw.name, e.target.value)}
-                />
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* SYSTEM SETTINGS */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>System Settings</h3>
-        
-        <div className="form-group">
-          <label>DHCP Server 1</label>
-          <input
-            type="text"
-            value={settings.dhcpServer1}
-            onChange={(e) => handleSettingChange('dhcpServer1', e.target.value)}
-            placeholder="10.1.1.202"
-          />
-          <div className="help-text">Primary DHCP relay address</div>
-        </div>
-
-        <div className="form-group">
-          <label>DHCP Server 2</label>
-          <input
-            type="text"
-            value={settings.dhcpServer2}
-            onChange={(e) => handleSettingChange('dhcpServer2', e.target.value)}
-            placeholder="10.1.1.207"
-          />
-          <div className="help-text">Secondary DHCP relay address</div>
-        </div>
-
-        <div className="form-group">
-          <label>Web server password (district)</label>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '420px' }}>
-            <input
-              type="text"
-              value={settings.webPassword || ''}
-              maxLength={20}
-              onChange={(e) => handleSettingChange('webPassword', e.target.value.replace(/[^A-Za-z0-9@#*]/g, ''))}
-              style={{ fontFamily: 'Consolas, monospace' }}
-            />
-            <button type="button" className="btn btn-secondary btn-small"
-              onClick={() => handleSettingChange('webPassword', generateWebPassword((data.settings && data.settings.districtName) || data.districtName))}>
-              Regenerate
-            </button>
-          </div>
-          <div className="help-text">
-            Entered after <code>web-server enable</code> on every switch. Letters, digits and @ # * only, 8-20 characters.
-            It is written in clear text in the configs, so change it after deployment.
-          </div>
-        </div>
+      <div className="flow-toolbar">
+        <span>Open any section to change it. Collapsed sections keep their values.</span>
+        <span className="flow-links">
+          <button type="button" className="flow-link" onClick={() => setAllSecs(true)}>Expand all</button>
+          <button type="button" className="flow-link" onClick={() => setAllSecs(false)}>Collapse all</button>
+        </span>
       </div>
 
-      {/* NAVIGATION */}
-      <div style={{ marginTop: '2rem' }}>
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>🌐 Environment</h3>
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
-          These answers keep the .cfg files clean — only the commands your environment actually needs.
-        </p>
-        <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>Wireless vendor</div>
-            {[['Extreme (Fabric Attach)', true], ['Other', false]].map(([lbl, val]) => (
-              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
-                <input type="radio" name="cfg-wenv" checked={(settings.extremeWireless === true) === val}
-                  onChange={() => setSettings({ ...settings, extremeWireless: val })} /> {lbl}
-              </label>
-            ))}
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>SSID VLANs ride Fabric Attach — skipped on L2 access switches</div>
-            {settings.extremeWireless === true && (
-              <div style={{ marginTop: '8px', padding: '8px 10px', background: 'var(--canvas-bg)', borderRadius: '8px', maxWidth: '360px' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Which VLANs are allotted to SSIDs?</div>
-                {vlanServices.map(v => (
-                  <label key={v.vlanId} style={{ display: 'block', fontSize: '0.82rem', cursor: 'pointer', padding: '1px 0' }}>
-                    <input type="checkbox" checked={ssidVlanIds.includes(v.vlanId)} onChange={() => toggleSsidVlan(v.vlanId)} />
-                    {' '}VLAN {v.vlanId} — {v.name}
-                  </label>
-                ))}
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Checked VLANs stay on the L3 core (gateway + I-SID) but are NOT configured on L2 access switches — the APs add them via Fabric Attach.
-                </div>
-              </div>
-            )}
-          </div>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>Camera vendor</div>
-            {[['Verkada / Axis (≥12.0) / i-PRO', true], ['Other / none', false]].map(([lbl, val]) => (
-              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
-                <input type="radio" name="cfg-cenv" checked={(settings.cameraFaCapable !== false) === val}
-                  onChange={() => setSettings({ ...settings, cameraFaCapable: val })} /> {lbl}
-              </label>
-            ))}
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>FA-capable cameras get the auto-sense fa camera line; others omit it</div>
-          </div>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>IP Multicast (L2 + L3 Fabric)</div>
-            {[['Enabled', true], ['Disabled', false]].map(([lbl, val]) => (
-              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
-                <input type="radio" name="cfg-menv" checked={(settings.enableSpbMulticast !== false) === val}
-                  onChange={() => setSettings({ ...settings, enableSpbMulticast: val })} /> {lbl}
-              </label>
-            ))}
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Enabled: spb-multicast on L3 SVIs, Multicast config-lite on L2 C-VLANs (GRT), global SPBM enable</div>
-          </div>
-        </div>
-      </div>
-
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>🪧 Login banner (MOTD)</h3>
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-          Shown when someone logs in to any switch. Use <code>{'{site}'}</code>, <code>{'{switch}'}</code> or <code>{'{siteId}'}</code> to fill in each switch's details.
-          Leave blank to show just the site name.
-        </p>
-        <input
-          style={{ width: '100%', maxWidth: '720px', padding: '8px 10px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box' }}
-          maxLength={400}
-          placeholder="e.g. {site} - {switch} - Authorized access only. Activity is monitored."
-          value={settings.motdText || ''}
-          onChange={e => setSettings({ ...settings, motdText: e.target.value.replace(/"/g, '') })}
-        />
-        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-          Preview for {data.switches[0]?.name || 'a switch'}:{' '}
-          <em>{(settings.motdText || '').trim()
-            ? settings.motdText.replaceAll('{site}', data.switches[0]?.location || 'SITE').replaceAll('{switch}', data.switches[0]?.name || 'SWITCH').replaceAll('{siteId}', String(data.switches[0]?.siteId ?? ''))
-            : (data.switches[0]?.location || 'site name')}</em>
-        </div>
-      </div>
-
-      <div style={{ marginBottom: '2rem' }}>
-        <h3 id="site-interconnect" style={{ scrollMarginTop: '80px' }}>🌐 How are the sites connected?</h3>
+      <FlowSection id="connect" icon="fabric" title="How are the sites connected?" summary={sec.connect}
+        pill={fromWizard ? 'From the wizard' : null} open={openSecs.connect} onToggle={toggleSec}>
+        {fromWizard && (
+          <div className="flow-callout">You answered this in the wizard. Change it only if the design changed.</div>
+        )}
         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
           This decides which cores get Fabric Extend tunnels, the onboarding gateway and an uplink.
         </p>
@@ -695,10 +464,12 @@ function Configure({ data, onNext, onError }) {
             )}
           </>
         )}
-      </div>
+      </FlowSection>
 
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>🚀 Onboarding gateway & uplinks</h3>
+      <FlowSection id="uplinks" icon="cloud" title="Onboarding gateway & uplinks" summary={sec.uplinks}
+        pill={leftOutNow.length ? `${leftOutNow.length} left out or partial` : 'Complete'} pillTone={leftOutNow.length ? 'warn' : 'ok'}
+        open={openSecs.uplinks} onToggle={toggleSec}>
+        <div style={{ overflowX: 'auto' }}>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', maxWidth: '900px' }}>
           The <strong>onboarding gateway</strong> puts an IP on onboarding VLAN {ONBOARDING_VLAN} (I-SID {ONBOARDING_ISID}) so new switches get DHCP, find Site Engine,
           and Site Engine pushes their final IP config. There is one per fabric: {interconnect === 'siloed' ? 'siloed, so every site core gets one.' : 'one fabric, so only the core site gets it.'}
@@ -779,33 +550,209 @@ function Configure({ data, onNext, onError }) {
           Add a DHCP scope for each onboarding subnet on your DHCP server. {interconnect === 'extend' ? 'Fabric Extend remote sites get no uplink: their ISP port is the tunnel, and everything else rides the fabric to the core. ' : ''}
           The Uplink columns (U-Y) in the Excel template pre-fill this table - partly filled rows are fine. An uplink needs at least its VLAN ID; the gateway needs the IP.
         </div>
-      </div>
+        </div>
+      </FlowSection>
 
       {interconnect === 'siloed' && feSites.length >= 2 && (
-        <div style={{ marginBottom: '2rem' }}>
-          <h3>🛣️ Routing toward the ISP</h3>
+        <FlowSection id="routing" icon="cloud-mesh" title="Routing toward the ISP" summary={routeName}
+          pill={ispRouting.protocol === 'none' ? null : ispRouting.protocol.toUpperCase()} open={openSecs.routing} onToggle={toggleSec}>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem', maxWidth: '900px' }}>
             How each siloed site's core exchanges routes with the ISP over its uplink. One setting for the whole district.
             With OSPF, RIP or BGP every route comes from the ISP, so there's no static default route.
           </p>
           <IspRoutingPanel value={ispRouting} onChange={setIspRouting} vlans={vlanServices} />
-        </div>
+        </FlowSection>
       )}
 
-      <div style={{ marginBottom: '2rem' }}>
-        <h3>🛡️ Segmented VRF (Fabric Engine 9.4+)</h3>
+      <FlowSection id="system" icon="stack" title="System settings" summary={sec.system}
+        pill={pwOk ? null : 'Fix password'} pillTone="err" open={openSecs.system} onToggle={toggleSec}>
+        
+        <div className="form-group">
+          <label>DHCP Server 1</label>
+          <input
+            type="text"
+            value={settings.dhcpServer1}
+            onChange={(e) => handleSettingChange('dhcpServer1', e.target.value)}
+            placeholder="10.1.1.202"
+          />
+          <div className="help-text">Primary DHCP relay address</div>
+        </div>
+
+        <div className="form-group">
+          <label>DHCP Server 2</label>
+          <input
+            type="text"
+            value={settings.dhcpServer2}
+            onChange={(e) => handleSettingChange('dhcpServer2', e.target.value)}
+            placeholder="10.1.1.207"
+          />
+          <div className="help-text">Secondary DHCP relay address</div>
+        </div>
+
+        <div className="form-group">
+          <label>Web server password (district)</label>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '420px' }}>
+            <input
+              type="text"
+              value={settings.webPassword || ''}
+              maxLength={20}
+              onChange={(e) => handleSettingChange('webPassword', e.target.value.replace(/[^A-Za-z0-9@#*]/g, ''))}
+              style={{ fontFamily: 'Consolas, monospace' }}
+            />
+            <button type="button" className="btn btn-secondary btn-small"
+              onClick={() => handleSettingChange('webPassword', generateWebPassword((data.settings && data.settings.districtName) || data.districtName))}>
+              Regenerate
+            </button>
+          </div>
+          <div className="help-text">
+            Entered after <code>web-server enable</code> on every switch. Letters, digits and @ # * only, 8-20 characters.
+            It is written in clear text in the configs, so change it after deployment.
+          </div>
+        </div>
+      </FlowSection>
+
+      <FlowSection id="environment" icon="ap" title="Environment" summary={sec.environment} open={openSecs.environment} onToggle={toggleSec}>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
+          These answers keep the .cfg files clean — only the commands your environment actually needs.
+        </p>
+        <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>Wireless vendor</div>
+            {[['Extreme (Fabric Attach)', true], ['Other', false]].map(([lbl, val]) => (
+              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
+                <input type="radio" name="cfg-wenv" checked={(settings.extremeWireless === true) === val}
+                  onChange={() => setSettings({ ...settings, extremeWireless: val })} /> {lbl}
+              </label>
+            ))}
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>SSID VLANs ride Fabric Attach — skipped on L2 access switches</div>
+            {settings.extremeWireless === true && (
+              <div style={{ marginTop: '8px', padding: '8px 10px', background: 'var(--canvas-bg)', borderRadius: '8px', maxWidth: '360px' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Which VLANs are allotted to SSIDs?</div>
+                {vlanServices.map(v => (
+                  <label key={v.vlanId} style={{ display: 'block', fontSize: '0.82rem', cursor: 'pointer', padding: '1px 0' }}>
+                    <input type="checkbox" checked={ssidVlanIds.includes(v.vlanId)} onChange={() => toggleSsidVlan(v.vlanId)} />
+                    {' '}VLAN {v.vlanId} — {v.name}
+                  </label>
+                ))}
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  Checked VLANs stay on the L3 core (gateway + I-SID) but are NOT configured on L2 access switches — the APs add them via Fabric Attach.
+                </div>
+              </div>
+            )}
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>Camera vendor</div>
+            {[['Verkada / Axis (≥12.0) / i-PRO', true], ['Other / none', false]].map(([lbl, val]) => (
+              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
+                <input type="radio" name="cfg-cenv" checked={(settings.cameraFaCapable !== false) === val}
+                  onChange={() => setSettings({ ...settings, cameraFaCapable: val })} /> {lbl}
+              </label>
+            ))}
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>FA-capable cameras get the auto-sense fa camera line; others omit it</div>
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>IP Multicast (L2 + L3 Fabric)</div>
+            {[['Enabled', true], ['Disabled', false]].map(([lbl, val]) => (
+              <label key={lbl} style={{ marginRight: '12px', fontSize: '0.85rem', cursor: 'pointer' }}>
+                <input type="radio" name="cfg-menv" checked={(settings.enableSpbMulticast !== false) === val}
+                  onChange={() => setSettings({ ...settings, enableSpbMulticast: val })} /> {lbl}
+              </label>
+            ))}
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Enabled: spb-multicast on L3 SVIs, Multicast config-lite on L2 C-VLANs (GRT), global SPBM enable</div>
+          </div>
+        </div>
+      </FlowSection>
+
+      <FlowSection id="banner" icon="enterprise" title="Login banner (MOTD)" summary={sec.banner} open={openSecs.banner} onToggle={toggleSec}>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+          Shown when someone logs in to any switch. Use <code>{'{site}'}</code>, <code>{'{switch}'}</code> or <code>{'{siteId}'}</code> to fill in each switch's details.
+          Leave blank to show just the site name.
+        </p>
+        <input
+          style={{ width: '100%', maxWidth: '720px', padding: '8px 10px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.9rem', boxSizing: 'border-box' }}
+          maxLength={400}
+          placeholder="e.g. {site} - {switch} - Authorized access only. Activity is monitored."
+          value={settings.motdText || ''}
+          onChange={e => setSettings({ ...settings, motdText: e.target.value.replace(/"/g, '') })}
+        />
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+          Preview for {data.switches[0]?.name || 'a switch'}:{' '}
+          <em>{(settings.motdText || '').trim()
+            ? settings.motdText.replaceAll('{site}', data.switches[0]?.location || 'SITE').replaceAll('{switch}', data.switches[0]?.name || 'SWITCH').replaceAll('{siteId}', String(data.switches[0]?.siteId ?? ''))
+            : (data.switches[0]?.location || 'site name')}</em>
+        </div>
+      </FlowSection>
+
+      <FlowSection id="segvrf" icon="firewall" title="Segmented VRF (Fabric Engine 9.4+)" summary={sec.segvrf}
+        pill={segVrf.enabled ? 'On' : 'Optional'} pillTone={segVrf.enabled ? '' : 'muted'} open={openSecs.segvrf} onToggle={toggleSec}>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
           Available to every project - whether it came from the wizard, the template, or your own Excel file.
         </p>
         <SegmentedVrfPanel services={vlanServices} value={segVrf} onChange={setSegVrf} />
+      </FlowSection>
+
+      <FlowSection id="serials" icon="switch" title="Serial numbers" summary={sec.serials}
+        pill={serialMode ? `${serialsHere} / ${data.switches.length}` : 'Optional'} pillTone={serialMode ? (serialsHere === data.switches.length ? 'ok' : '') : 'muted'}
+        open={openSecs.serials} onToggle={toggleSec}>
+        <p className="flow-note">
+          Enter them here, or on the <strong>Serials & Download</strong> step right before downloading. If you enter them here, that step won't ask again.
+          They feed mgmt.csv and the Site Engine onboarding CSV.
+          {serialsOnDownload > 0 && <><br /><strong>{serialsOnDownload} serial number(s) already entered on Serials & Download</strong> - they stay there unless you enter them here.</>}
+        </p>
+        {!serialMode ? (
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="flow-btn" onClick={() => handleSelectSerialMode('manual')}>Type them in</button>
+            <button type="button" className="flow-btn" onClick={() => handleSelectSerialMode('bulk')}>Import CSV / Excel</button>
+            {skipSerials
+              ? <span className="flow-pill muted">You'll be asked on Serials & Download</span>
+              : <button type="button" className="flow-btn ghost" onClick={handleSkipSerials}>Add them on Serials & Download instead</button>}
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>{serialsHere} of {data.switches.length}</strong> entered - all are needed when you enter them here
+              </span>
+              <span style={{ display: 'flex', gap: '8px' }}>
+                <button type="button" className="flow-btn ghost" onClick={() => { setSerialMode(null); setSerialMap({}); }}>Clear and choose again</button>
+                <button type="button" className="flow-btn" onClick={() => setShowBulkModal(true)}>Import CSV / Excel</button>
+              </span>
+            </div>
+            <div className="flow-progress"><div style={{ width: `${getSerialProgress()}%` }} /></div>
+            <div className="dl-serial-table">
+              <table className="table">
+                <thead><tr><th>Switch</th><th>Type</th><th>Site</th><th>Serial number</th></tr></thead>
+                <tbody>
+                  {data.switches.map(sw => (
+                    <tr key={sw.name}>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem' }}>{sw.name}</td>
+                      <td>{sw.type}</td>
+                      <td>{sw.siteId}</td>
+                      <td>
+                        <input className="flow-input" style={{ width: '210px' }} placeholder="e.g. JA072336G-00237"
+                          aria-label={`Serial number for ${sw.name}`} value={serialText(serialMap[sw.name])}
+                          onChange={(e) => handleSerialChange(sw.name, e.target.value)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </FlowSection>
+
+      <div className="flow-footer">
+        <span className="flow-footer-note">
+          {leftOutNow.length ? `${leftOutNow.length} uplink item${leftOutNow.length === 1 ? '' : 's'} left out - you'll confirm before continuing` : 'Next: every switch is checked before anything is generated'}
+        </span>
+        <div className="flow-footer-actions">
+          <button type="button" className="flow-btn primary" onClick={handleNext}>
+            Review & Validate <span className="arrow">→</span>
+          </button>
+        </div>
       </div>
 
-        <button onClick={handleNext} className="btn btn-primary">
-          ✓ Continue to Review
-        </button>
-      </div>
-
-      {/* BULK IMPORT MODAL */}
       {showBulkModal && (
         <BulkImportModal
           switches={data.switches}

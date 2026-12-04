@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Montserrat:wght@500;600;700;800&family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Roboto+Mono:wght@400;500&display=swap');
 
 :root {
   /* Brand Colors */
@@ -34,8 +34,8 @@
   --spacing-2xl: 3rem;
   
   /* Typography */
-  --font-primary: 'Montserrat', sans-serif;
-  --font-secondary: 'Roboto', sans-serif;
+  --font-primary: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
+  --font-secondary: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'Roboto Mono', monospace;
   
   /* Transitions */
@@ -116,7 +116,7 @@ body {
 .header-brand h1 {
   font-family: var(--font-primary);
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 700;
   margin: 0;
   letter-spacing: -0.5px;
 }
@@ -296,6 +296,16 @@ body {
   background: var(--success);
 }
 
+.step-indicator.skipped {
+  border-style: dashed;
+  border-color: var(--border-color);
+  opacity: 0.85;
+}
+
+.step-indicator.skipped .step-circle {
+  background: #9ca3af;
+}
+
 .step-indicator.upcoming .step-circle {
   background: #d1d5db;
 }
@@ -448,7 +458,7 @@ body {
 .step-header h2 {
   font-family: var(--font-primary);
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 700;
   margin: 0 0 0.5rem 0;
   letter-spacing: -0.5px;
   display: flex;
@@ -457,7 +467,28 @@ body {
 }
 
 .step-header-icon {
-  font-size: 1.75rem;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #F4F1FA;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.step-header-icon img { width: 28px; height: 28px; }
+[data-theme='dark'] .step-header-icon { background: rgba(125, 118, 242, 0.16); }
+[data-theme='dark'] .step-header-icon img { filter: invert(1) brightness(0.95); }
+.step-optional {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 500;
+  vertical-align: 1px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
 }
 
 .step-header p {
@@ -583,7 +614,7 @@ body {
 .stat-value {
   font-family: var(--font-primary);
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--extreme-violet);
   margin-bottom: var(--spacing-sm);
 }

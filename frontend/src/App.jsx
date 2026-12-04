@@ -4,9 +4,7 @@ import Upload from './pages/Upload';
 import Configure from './pages/Configure';
 import Review from './pages/Review';
 import Export from './pages/Export';
-import Validate from './pages/Validate';
 import Visualization from './pages/Visualization';
-import Simulation from './pages/Simulation';
 import tokenService from './services/tokenService.js';
 import Join from './pages/Join';
 import { AdminPanel, ChangePasswordPanel } from './components/AccountsPanel.jsx';
@@ -15,11 +13,21 @@ import apiService from './services/apiService.js';
 import './styles/ExtremeTheme.css';
 import './styles/App.css';
 import './styles/Themes.css';
+import './styles/Flow.css';
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [user, setUser] = useState(null);
   const [currentStep, setCurrentStep] = useState(0);
+  // Steps actually opened this session - an optional step that was jumped
+  // past (Topology) shows as skipped, not as done.
+  const [visited, setVisited] = useState(() => new Set([0]));
+  // Bumped whenever a project is opened or reset, so the step on screen
+  // remounts with the new data (section open/closed state, drafts, etc).
+  const [loadSeq, setLoadSeq] = useState(0);
+  useEffect(() => {
+    setVisited(v => (v.has(currentStep) ? v : new Set(v).add(currentStep)));
+  }, [currentStep]);
   const [theme, setTheme] = useState(() => {
     // Get theme from localStorage or default to 'light'.
     // 'extreme' theme retired - migrate anyone who had it selected.
@@ -87,55 +95,46 @@ function App() {
     return () => window.removeEventListener('token-expired', handleTokenExpired);
   }, []);
 
+  // v2.20 workflow (item 4, phase 2): Validate merged into Review, Test &
+  // Verify removed (it only showed placeholder passes), serials moved to the
+  // download step. Saved projects carry stepName; older files are mapped by
+  // LEGACY_STEP_MAP below.
   const steps = [
-    { 
+    {
       name: 'Start',
       label: 'Start',
-      icon: '🚀',
+      icon: '/icons/fabric.svg',
       component: Upload,
       description: 'Design a new fabric, bring your FACE Excel file, or try the sample'
     },
-    { 
-      name: 'Configure', 
-      label: 'Configure Settings',
-      icon: '⚙️',
+    {
+      name: 'Design',
+      label: 'Design',
+      icon: '/icons/stack.svg',
       component: Configure,
-      description: 'Enter serial numbers and system settings' 
+      description: 'How sites connect, uplinks, routing and system settings'
     },
-    { 
-      name: 'Review', 
-      label: 'Review Configuration',
-      icon: '📋',
+    {
+      name: 'Review',
+      label: 'Review & Validate',
+      icon: '/icons/shield.svg',
       component: Review,
-      description: 'Verify parsed switches and VLANs' 
+      description: 'Check every switch - errors must be fixed before download'
     },
     {
-      name: 'Export',
-      label: 'Download Files',
-      icon: '⬇️',
-      component: Export,
-      description: 'Generate and download all configurations'
-    },
-    {
-      name: 'Validate',
-      label: 'Validate Configuration',
-      icon: '✓',
-      component: Validate,
-      description: 'Comprehensive Fabric validation'
-    },
-    {
-      name: 'Visualize',
-      label: 'View Topology',
-      icon: '🔗',
+      name: 'Topology',
+      label: 'Topology',
+      optional: true,
+      icon: '/icons/cloud-mesh.svg',
       component: Visualization,
-      description: 'Interactive network diagram'
+      description: 'Optional - interactive diagram and PDF export'
     },
-    { 
-      name: 'Test', 
-      label: 'Test & Verify',
-      icon: '✓',
-      component: Simulation,
-      description: 'Review all generated files' 
+    {
+      name: 'Download',
+      label: 'Serials & Download',
+      icon: '/icons/switch.svg',
+      component: Export,
+      description: 'Serial numbers, then the configuration package'
     }
   ];
 
@@ -158,6 +157,7 @@ function App() {
       setAuthenticated(false);
       setUser(null);
       setCurrentStep(0);
+      setVisited(new Set([0]));
       setData({
         file: null,
         vlanCount: 0,
@@ -182,10 +182,11 @@ function App() {
   const handleSaveProject = () => {
     const project = {
       faceProject: true,
-      projectVersion: 1,
-      appVersion: 'v2.19 (V2612025)',
+      projectVersion: 2,
+      appVersion: 'v2.20 (V2612031)',
       savedAt: new Date().toISOString(),
       currentStep,
+      stepName: steps[currentStep].name,
       data
     };
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
@@ -217,14 +218,25 @@ function App() {
           return;
         }
         setData(project.data);
-        const savedStep = Math.min(Math.max(project.currentStep || 0, 0), steps.length - 1);
-        // Saved before v2.14 (no interconnect choice yet) and past Configure:
+        setLoadSeq(n => n + 1);
+        // v2.20+ files name their step; older files saved an index into the
+        // 7-step flow (Start, Configure, Review, Download, Validate, Topology,
+        // Test) - map it onto Start, Design, Review & Validate, Topology,
+        // Serials & Download
+        const LEGACY_STEP_MAP = [0, 1, 2, 4, 2, 3, 4];
+        const byName = project.stepName ? steps.findIndex(st => st.name === project.stepName) : -1;
+        const rawStep = byName >= 0 ? byName
+          : (project.projectVersion || 1) < 2 ? (LEGACY_STEP_MAP[project.currentStep || 0] ?? 0)
+          : (project.currentStep || 0);
+        const savedStep = Math.min(Math.max(rawStep, 0), steps.length - 1);
+        // Saved before v2.14 (no interconnect choice yet) and past Design:
         // send it back once so the onboarding gateway / uplinks get applied -
         // otherwise its configs would be generated without them
         const needsConfigure = savedStep > 1 && !(project.data.settings || {}).siteInterconnect;
+        setVisited(new Set([0]));
         setCurrentStep(needsConfigure ? 1 : savedStep);
         setNotice(needsConfigure
-          ? 'This project was saved with an earlier version of FACE, so we brought you back to Configure Settings. Two new sections were added: "How are the sites connected?" and "Onboarding gateway & uplinks". Check them, then click Continue to Review. Your switches, serials and settings are unchanged.'
+          ? 'This project was saved with an earlier version of FACE, so we brought you back to Design. Two sections were added since: "How are the sites connected?" and "Onboarding gateway & uplinks". Check them, then continue to Review & Validate. Your switches, serials and settings are unchanged.'
           : null);
         setError(null);
       } catch (err) {
@@ -269,6 +281,15 @@ function App() {
     }
   };
 
+  const handleGoTo = (name, newData) => {
+    const idx = steps.findIndex(st => st.name === name);
+    if (idx < 0) return;
+    if (newData) setData(newData);
+    setError(null);
+    setNotice(null);
+    setCurrentStep(idx);
+  };
+
   const handleStepBack = () => {
     if (!confirmLeaveEdit()) return;
     setError(null);
@@ -279,7 +300,9 @@ function App() {
 
   const handleReset = () => {
     setCurrentStep(0);
+    setVisited(new Set([0]));
     setNotice(null);
+    setLoadSeq(n => n + 1);
     setData({
       file: null,
       vlanCount: 0,
@@ -426,11 +449,14 @@ function App() {
           <div className="steps-container">
             <h3 className="steps-title">Workflow</h3>
             <div className="steps-list">
-              {steps.map((step, idx) => (
+              {steps.map((step, idx) => {
+                const skipped = step.optional && idx < currentStep && !visited.has(idx);
+                return (
                 <div key={idx} className="step-wrapper">
                   <button
                     onClick={() => idx <= currentStep && confirmLeaveEdit() && setCurrentStep(idx)}
                     className={`step-indicator ${
+                      skipped ? 'skipped' :
                       idx < currentStep ? 'completed' :
                       idx === currentStep ? 'active' :
                       'upcoming'
@@ -438,10 +464,10 @@ function App() {
                     disabled={idx > currentStep}
                   >
                     <div className="step-circle">
-                      {idx < currentStep ? '✓' : idx + 1}
+                      {skipped ? '–' : idx < currentStep ? '✓' : idx + 1}
                     </div>
                     <div className="step-label">
-                      <div className="step-name">{step.label}</div>
+                      <div className="step-name">{step.label}{step.optional && <span className="step-optional">{skipped ? 'skipped' : 'optional'}</span>}</div>
                       <div className="step-desc">{step.description}</div>
                     </div>
                   </button>
@@ -449,7 +475,8 @@ function App() {
                     <div className={`step-connector ${idx < currentStep ? 'completed' : ''}`}></div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -505,7 +532,7 @@ function App() {
           <div className="step-header">
             <div>
               <h2>
-                <span className="step-header-icon">{currentStepData.icon}</span>
+                <span className="step-header-icon"><img src={currentStepData.icon} alt="" /></span>
                 {currentStepData.label}
               </h2>
               <p>{currentStepData.description}</p>
@@ -514,7 +541,7 @@ function App() {
               {steps.map((step, idx) => (
                 <React.Fragment key={idx}>
                   <span className={idx === currentStep ? 'active' : ''}>
-                    {step.name}
+                    {step.label}
                   </span>
                   {idx < steps.length - 1 && <span className="sep">/</span>}
                 </React.Fragment>
@@ -525,12 +552,14 @@ function App() {
           {/* Step Content */}
           <div className="step-content">
             <CurrentComponent
+              key={`${currentStep}-${loadSeq}`}
               data={data}
               onNext={handleStepNext}
               onBack={handleStepBack}
               onReset={handleReset}
               onError={handleError}
               onUpdate={(newData) => setData(newData)}
+              onGoTo={handleGoTo}
               onEditingChange={setEditingInProgress}
               onOpenProject={handleOpenProject}
             />
@@ -541,7 +570,7 @@ function App() {
       {/* Footer */}
       <footer className="app-footer">
         <div className="footer-content">
-          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.19 (V2612025)</p>
+          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.20 (V2612031)</p>
           <div className="footer-links">
             <a href="#">Documentation</a>
             <a href="#">Support</a>
