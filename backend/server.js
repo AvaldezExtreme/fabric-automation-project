@@ -29,7 +29,9 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],                 // no inline scripts, no CDNs
+      // No inline scripts. One exception, pinned to the exact file: JSZip, which
+      // Export.jsx loads on demand to build the download package.
+      scriptSrc: ["'self'", 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'],
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], // React style props need unsafe-inline; DM Sans from Google Fonts
       fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
       imgSrc: ["'self'", 'data:', 'https:'],
@@ -62,7 +64,10 @@ const loginLimiter = rateLimit({
 // Admin console: tighter cap (it is only used by the admin)
 const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
 
-app.use(limiter);
+// API only: a single page load fetches ~20 static files (JS, CSS, icons), and
+// a school behind one NAT address shares the budget - counting those would
+// break the app with 429s. Login, join and admin keep their own limiters.
+app.use('/api', limiter);
 
 // ===== CORS CONFIGURATION =====
 const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000';
@@ -100,7 +105,10 @@ if (NODE_ENV === 'production') {
 }
 
 // ===== PUBLIC ROUTES (NO AUTH REQUIRED) =====
-app.use('/api/auth', loginLimiter, authRoutes);
+// The strict limiter counts login attempts only - logout/verify with a stale
+// token (e.g. after a restart) must not lock people out of signing in
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth', authRoutes);
 
 // Invite links (public, but tokens are single-use + rate limited)
 const joinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });

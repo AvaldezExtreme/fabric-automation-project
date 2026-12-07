@@ -1,6 +1,6 @@
 // ============================================
 // Help panel (in-app documentation)
-// Version: V2612071
+// Version: V2612072
 // Purpose: how FACE works, what each step does, who can change what,
 //          and how data is handled. Opened from the header "?" button.
 // ============================================
@@ -25,7 +25,7 @@ export function HelpPanel({ onClose, isAdmin }) {
 
         <h3 style={h}>What FACE does</h3>
         <p>
-          FACE (Fabric Automation Configuration Engine) turns a fabric design spreadsheet into
+          FACE (Fabric Auto Configuration Engine) turns a fabric design spreadsheet into
           ready-to-load switch configurations, Site Engine onboarding files and a validation report.
           You describe the sites, VLANs, I-SIDs and switches once; FACE generates the L2 and L3
           configs for every switch.
@@ -33,11 +33,11 @@ export function HelpPanel({ onClose, isAdmin }) {
 
         <h3 style={h}>The workflow</h3>
         <ol style={{ paddingLeft: 20 }}>
-          <li><b>Start</b> - design a new fabric, open an FACE Excel file (download the template from this page), or open a saved project from your PC.</li>
-          <li><b>Design</b> - sites, VLANs, subnets, switches, wireless and camera settings, Fabric Extend or siloed routing, and uplinks. Sections collapse so you can work top to bottom.</li>
-          <li><b>Review &amp; Validate</b> - the validator checks I-SIDs, VLAN and subnet overlaps, management addressing and more. Errors block the download; warnings need one confirmation.</li>
+          <li><b>Start</b> - design a new fabric, bring a FACE Excel file (download the template from this page), or open a saved project from your PC.</li>
+          <li><b>Design</b> - how the sites connect (one fabric, siloed or Fabric Extend), onboarding gateway and uplinks, ISP routing, system settings, environment (wireless, cameras), login banner, Segmented VRF and, optionally, serial numbers. Each section opens and closes; collapsed sections keep their values.</li>
+          <li><b>Review &amp; Validate</b> - the validator checks I-SIDs, VLAN and subnet overlaps, management addressing and more. Click a switch, then Edit, to fix names, VLANs, subnets or I-SIDs. Errors block the download; warnings need one confirmation.</li>
           <li><b>Topology</b> (optional) - a visual map of the fabric, built from your closet and uplink data.</li>
-          <li><b>Serials &amp; Download</b> - enter serial numbers if you have them, then download the configuration package (L2, L3, Site Engine CSV and templates).</li>
+          <li><b>Serials &amp; Download</b> - enter serial numbers if you have them, then download the configuration package: a config per switch, the Site Engine template and onboarding CSV, plus mgmt.csv and a serials CSV when serials are entered.</li>
         </ol>
         <p style={small}>Tip: you can save the project to your PC at any time and reopen it later from the Start page.</p>
 

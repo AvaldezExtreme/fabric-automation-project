@@ -79,6 +79,9 @@ function App() {
     if (existingToken && existingUser && tokenService.isTokenValid()) {
       setUser(existingUser);
       setAuthenticated(true);
+      // The token looks fine locally - make sure the server still accepts it
+      // (a 401 here fires token-expired via the interceptor)
+      apiService.verifyToken().catch(() => {});
     } else if (existingToken) {
       // Token expired, clear it
       tokenService.clearToken();
@@ -146,8 +149,9 @@ function App() {
 
   const handleLogout = async () => {
     try {
-      // Call logout API to invalidate session (optional, for audit logs)
-      await apiService.logout();
+      // Call logout API to invalidate session (optional, for audit logs) -
+      // only with a token; without one it can only fail
+      if (tokenService.getToken()) await apiService.logout();
     } catch (err) {
       // Ignore errors, logout anyway
     } finally {
@@ -184,7 +188,7 @@ function App() {
     const project = {
       faceProject: true,
       projectVersion: 2,
-      appVersion: 'v2.20 (V2612031)',
+      appVersion: 'v2.20.2 (V2612072)',
       savedAt: new Date().toISOString(),
       currentStep,
       stepName: steps[currentStep].name,
@@ -572,7 +576,7 @@ function App() {
       {/* Footer */}
       <footer className="app-footer">
         <div className="footer-content">
-          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.20 (V2612031)</p>
+          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.20.2 (V2612072)</p>
           <div className="footer-links">
             <a href="#">Documentation</a>
             <a href="#">Support</a>
