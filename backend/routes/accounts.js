@@ -9,6 +9,7 @@ import express from 'express';
 import crypto from 'crypto';
 import authService from '../services/authService.js';
 import { query, dbReady, dbStatus, logActivity } from '../services/db.js';
+import rateLimit from 'express-rate-limit';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -47,7 +48,9 @@ joinRouter.post('/:token', async (req, res) => {
   const { username, password } = req.body || {};
   const name = String(username || '').trim();
   if (!USERNAME_RE.test(name)) return res.status(400).json({ error: 'Username: 3-32 characters, letters, numbers, dot, dash or underscore' });
-  if (authService.users.has(name)) return res.status(400).json({ error: 'That username is taken' });
+  // Case-insensitive: a customer can never claim an admin's username
+  const lower = name.toLowerCase();
+  if ([...authService.users.keys()].some(k => k.toLowerCase() === lower)) return res.status(400).json({ error: 'That username is taken' });
   const pwErr = passwordProblem(password);
   if (pwErr) return res.status(400).json({ error: pwErr });
 
@@ -78,7 +81,10 @@ joinRouter.post('/:token', async (req, res) => {
 // ===== CUSTOMER: own account =====
 export const accountRouter = express.Router();
 
-accountRouter.post('/password', authMiddleware, async (req, res) => {
+// Guards the "current password" check against brute force
+const passwordChangeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false });
+
+accountRouter.post('/password', authMiddleware, passwordChangeLimiter, async (req, res) => {
   if (req.user.role !== 'customer') return res.status(400).json({ error: 'Admin password is managed in Railway (VALID_USERS)' });
   const { currentPassword, newPassword } = req.body || {};
   const pwErr = passwordProblem(newPassword);

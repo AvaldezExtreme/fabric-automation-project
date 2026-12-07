@@ -9,6 +9,7 @@ import tokenService from './services/tokenService.js';
 import Join from './pages/Join';
 import { AdminPanel, ChangePasswordPanel } from './components/AccountsPanel.jsx';
 import { ToolsPanel } from './components/ToolsPanel.jsx';
+import { HelpPanel } from './components/HelpPanel.jsx';
 import apiService from './services/apiService.js';
 import './styles/ExtremeTheme.css';
 import './styles/App.css';
@@ -424,7 +425,7 @@ function App() {
               <button onClick={() => setAccountsPanel('password')} title="Change your password" style={headerCircle}>🔑</button>
             )}
 
-            <a href="mailto:support@extremenetworks.com" title="Help & support" style={{ ...headerCircle, textDecoration: 'none', fontWeight: 700, fontSize: '15px' }}>?</a>
+            <button onClick={() => setAccountsPanel('help')} title="Help - how FACE works, roles and data" style={{ ...headerCircle, fontWeight: 700, fontSize: '15px' }}>?</button>
 
             <button onClick={handleLogout} title={`Sign out ${user.username}${user.org ? ` (${user.org})` : ''}`} style={{
               ...headerCircle,
@@ -441,6 +442,7 @@ function App() {
       {accountsPanel === 'admin' && <AdminPanel onClose={() => setAccountsPanel(null)} />}
       {accountsPanel === 'password' && <ChangePasswordPanel onClose={() => setAccountsPanel(null)} />}
       {accountsPanel === 'tools' && <ToolsPanel data={data} onClose={() => setAccountsPanel(null)} />}
+      {accountsPanel === 'help' && <HelpPanel isAdmin={user.role === 'admin'} onClose={() => setAccountsPanel(null)} />}
 
       {/* Main Content */}
       <div className="app-main">

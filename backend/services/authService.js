@@ -1,7 +1,9 @@
 // ============================================
 // Authentication Service
-// Version: V2608172
+// Version: V2612071
 // Purpose: JWT token generation, validation, and user authentication
+// Hardened 2026-12-07: fail-closed production config, bcrypt for the admin
+// password, HS256 pinned, no default admin password in production.
 // ============================================
 
 import jwt from 'jsonwebtoken';
@@ -9,30 +11,48 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { query, logActivity } from './db.js';
 
+const IS_PROD = process.env.NODE_ENV === 'production';
+const BCRYPT_ROUNDS = 12;
+
 class AuthService {
   constructor() {
-    this.jwtSecret = process.env.JWT_SECRET;
-    if (!this.jwtSecret) {
-      console.warn('⚠️  WARNING: JWT_SECRET not set. Using weak default. CHANGE IN PRODUCTION!');
-      this.jwtSecret = 'dev-secret-key-change-in-production-12345';
+    const configured = process.env.JWT_SECRET;
+    if (configured && configured.length >= 32) {
+      this.jwtSecret = configured;
+    } else if (IS_PROD) {
+      // Never fall back to a public default in production. A random per-start
+      // secret means every session ends on restart - safe, but annoying.
+      this.jwtSecret = crypto.randomBytes(48).toString('hex');
+      console.error('✗ JWT_SECRET is missing or shorter than 32 characters. Using a random per-start secret: everyone must sign in again after each restart. Set JWT_SECRET in Railway.');
+    } else {
+      this.jwtSecret = configured || crypto.randomBytes(32).toString('hex');
+      if (!configured) console.warn('⚠️  JWT_SECRET not set - using a random secret for this dev session only.');
     }
     this.jwtExpiry = process.env.JWT_EXPIRY || '24h';
     this.users = this.parseUsers();
+    // Dummy hash so unknown usernames cost the same time as wrong passwords
+    this.dummyHash = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), BCRYPT_ROUNDS);
   }
 
-  // Parse user credentials from environment variable
+  // Admin accounts come from the VALID_USERS env var.
   // Format: "username:password|username:password"
-  // ⚠️ NOTE: For production, consider using bcrypt instead of SHA256
+  // Passwords are bcrypt-hashed once at startup; the plain text is not kept.
   parseUsers() {
-    const usersEnv = process.env.VALID_USERS || 'admin:changeme';
+    const usersEnv = process.env.VALID_USERS || (IS_PROD ? '' : 'admin:changeme');
+    if (IS_PROD && !process.env.VALID_USERS) {
+      console.error('✗ VALID_USERS is not set - no admin login is possible until it is set in Railway.');
+    }
     const userMap = new Map();
 
     usersEnv.split('|').forEach(pair => {
-      const [username, password] = pair.trim().split(':');
+      const idx = pair.indexOf(':');
+      if (idx < 1) return;
+      const username = pair.slice(0, idx).trim();
+      const password = pair.slice(idx + 1).trim();
       if (username && password) {
-        userMap.set(username.trim(), {
-          username: username.trim(),
-          passwordHash: this.hashPassword(password.trim()),
+        userMap.set(username, {
+          username,
+          passwordHash: bcrypt.hashSync(password, BCRYPT_ROUNDS),
           // VALID_USERS accounts are the tool owner's - the only admins.
           // Customer accounts live in the DB with role 'customer'.
           role: 'admin'
@@ -43,11 +63,6 @@ class AuthService {
     return userMap;
   }
 
-  // Hash password using SHA256 (development). For production, use bcrypt.
-  hashPassword(password) {
-    return crypto.createHash('sha256').update(password).digest('hex');
-  }
-
   // Authenticate: env admin first, then DB customer accounts
   // record=false: just verify the password (e.g. change-password), no
   // last-login update and no 'login' entry in the activity log
@@ -55,13 +70,15 @@ class AuthService {
     if (!username || !password) {
       throw new Error('Username and password required');
     }
+    if (typeof password !== 'string' || password.length > 256) {
+      throw new Error('Invalid credentials');
+    }
     const name = username.trim();
 
     const admin = this.users.get(name);
     if (admin) {
-      const a = Buffer.from(admin.passwordHash);
-      const b = Buffer.from(this.hashPassword(password));
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid credentials');
+      const ok = await bcrypt.compare(password, admin.passwordHash);
+      if (!ok) throw new Error('Invalid credentials');
       return { username: admin.username, role: admin.role, email: `${admin.username}@extremenetworks.com` };
     }
 
@@ -72,7 +89,11 @@ class AuthService {
     } catch (err) {
       if (err.message !== 'ACCOUNTS_DB_UNAVAILABLE') console.error('login lookup failed:', err.message);
     }
-    if (!row || !(await bcrypt.compare(password, row.password_hash))) throw new Error('Invalid credentials');
+    if (!row) {
+      await bcrypt.compare(password, this.dummyHash); // equalise timing
+      throw new Error('Invalid credentials');
+    }
+    if (!(await bcrypt.compare(password, row.password_hash))) throw new Error('Invalid credentials');
     if (!row.enabled) throw new Error('This account has been disabled - contact your Extreme Networks SE');
 
     if (record) {
@@ -82,9 +103,9 @@ class AuthService {
     return { username: row.username, role: row.role, org: row.org, email: '' };
   }
 
-  // Customer passwords: bcrypt (env admin keeps its existing scheme)
+  // Customer passwords: bcrypt
   async hashCustomerPassword(password) {
-    return bcrypt.hash(password, 12);
+    return bcrypt.hash(password, BCRYPT_ROUNDS);
   }
 
   // Generate JWT token
@@ -98,14 +119,14 @@ class AuthService {
         iat: Math.floor(Date.now() / 1000)
       },
       this.jwtSecret,
-      { expiresIn: this.jwtExpiry }
+      { expiresIn: this.jwtExpiry, algorithm: 'HS256' }
     );
   }
 
-  // Verify and decode JWT token
+  // Verify and decode JWT token (algorithm pinned: rejects 'none' and others)
   verifyToken(token) {
     try {
-      return jwt.verify(token, this.jwtSecret);
+      return jwt.verify(token, this.jwtSecret, { algorithms: ['HS256'] });
     } catch (error) {
       throw new Error(`Token verification failed: ${error.message}`);
     }

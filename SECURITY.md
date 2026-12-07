@@ -366,3 +366,29 @@ The Network Configuration Automation Tool implements comprehensive security cont
 **Last Updated**: 2026-01-15
 **Reviewed By**: Security Team
 **Next Review**: 2026-04-15
+
+---
+
+## Hardening pass - 2026-12-07 (V2612071)
+
+**Access model (enforced on the server, not just hidden in the UI)**
+- Only the admin (VALID_USERS accounts) can create invites, manage customer accounts, reset passwords or read the activity log (`/api/admin/*`, `requireRole('admin')`).
+- Customers can generate configs and change their own password. They cannot change the service, its settings, or any other account.
+- Customer usernames cannot collide with an admin username, case-insensitively.
+
+**Changes in this pass**
+- Production fails closed: no default admin password (`admin:changeme`) in production; if `JWT_SECRET` is missing or shorter than 32 characters, a random per-start secret is used (everyone signs in again after a restart).
+- Admin passwords are bcrypt-hashed at startup (was unsalted SHA-256). Login always runs a bcrypt compare, so unknown usernames take the same time as wrong passwords.
+- JWT verification pins HS256 (rejects `alg: none` and other algorithms).
+- Helmet CSP: no inline scripts; `object-src none`, `frame-ancestors none` (anti-clickjacking), `base-uri`/`form-action` self, `Referrer-Policy: no-referrer`. Static files are now served after helmet, so the index page gets the same headers.
+- 5xx responses return only a generic message plus an errorId; internal messages stay in the server log.
+- Password-change endpoint is rate-limited (5 failed attempts per 15 minutes); the admin console has its own limiter.
+
+**Required Railway settings (production)**
+- `JWT_SECRET`: a random string of 32+ characters. Without it, restarts sign everyone out.
+- `VALID_USERS`: keep set. Without it, no admin login is possible.
+
+**Open items (see the FACE backlog)**
+- Sessions are stored in localStorage (readable by any script on the page). Move to an httpOnly cookie with the SSO work.
+- npm audit: `xlsx` (SheetJS) has a critical advisory with no fix; `moment` (via vis) has high advisories. Upload parsing is authenticated, but the xlsx risk should be resolved (replace with exceljs or a patched release).
+- Google Fonts is loaded from the browser; self-hosting DM Sans would remove that third-party request.

@@ -22,23 +22,25 @@ const NODE_ENV = process.env.NODE_ENV || 'development';
 // Railway's edge proxy reaches the container over IPv6; trust its X-Forwarded-For
 app.set('trust proxy', 1);
 
-// Serve frontend static files in production
-if (NODE_ENV === 'production') {
-  const frontendDist = join(__dirname, '../frontend/dist');
-  app.use(express.static(frontendDist));
-}
-
 // ===== SECURITY MIDDLEWARE =====
+// (Static files are served AFTER helmet below, so every page gets the headers.)
 // Helmet for security headers
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:', 'https:']
+      scriptSrc: ["'self'"],                 // no inline scripts, no CDNs
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], // React style props need unsafe-inline; DM Sans from Google Fonts
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:', 'https:'],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],            // nobody can frame FACE (clickjacking)
+      baseUri: ["'self'"],
+      formAction: ["'self'"]
     }
-  }
+  },
+  referrerPolicy: { policy: 'no-referrer' }
 }));
 
 // Rate limiting
@@ -56,6 +58,9 @@ const loginLimiter = rateLimit({
   message: 'Too many login attempts, please try again later.',
   skipSuccessfulRequests: true // Don't count successful requests
 });
+
+// Admin console: tighter cap (it is only used by the admin)
+const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
 
 app.use(limiter);
 
@@ -88,6 +93,12 @@ app.use((req, res, next) => {
   next();
 });
 
+// Serve frontend static files in production (after helmet + rate limit)
+if (NODE_ENV === 'production') {
+  const frontendDist = join(__dirname, '../frontend/dist');
+  app.use(express.static(frontendDist, { dotfiles: 'ignore', index: 'index.html' }));
+}
+
 // ===== PUBLIC ROUTES (NO AUTH REQUIRED) =====
 app.use('/api/auth', loginLimiter, authRoutes);
 
@@ -95,7 +106,8 @@ app.use('/api/auth', loginLimiter, authRoutes);
 const joinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });
 app.use('/api/join', joinLimiter, joinRouter);
 app.use('/api/account', accountRouter);
-app.use('/api/admin', adminRouter);
+// Admin-only: every route inside adminRouter requires role 'admin'
+app.use('/api/admin', adminLimiter, adminRouter);
 dbReady();
 
 // Health check (public)
@@ -145,10 +157,11 @@ app.use((err, req, res, next) => {
   // Log detailed error (server-side only)
   console.error(`[${timestamp}] Error ID: ${errorId}`, err);
 
-  // Generic error response to client (no stack traces)
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error',
-    code: err.code || 'INTERNAL_ERROR',
+  // Generic error response to client (no stack traces, no internal messages on 5xx)
+  const status = err.status || 500;
+  res.status(status).json({
+    error: status >= 500 ? 'Internal server error' : (err.expose ? err.message : 'Request could not be processed'),
+    code: status >= 500 ? 'INTERNAL_ERROR' : (err.code || 'BAD_REQUEST'),
     errorId, // For support/debugging without exposing details
     timestamp
   });
@@ -182,7 +195,6 @@ const server = app.listen(PORT, () => {
   `);
 
   if (NODE_ENV === 'development') {
-    console.log('📝 API Documentation: http://localhost:3001/api/docs (coming soon)');
     console.log('🔐 Login: POST http://localhost:3001/api/auth/login');
     console.log('   Credentials defined in .env VALID_USERS');
   }
