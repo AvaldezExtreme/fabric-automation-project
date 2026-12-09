@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy to check.local.json (gitignored) and list your real FACE Excel files. They are read locally by npm run check and never committed.",
+  "files": {
+    "district-a": "C:/path/to/District A - FACE template.xlsx"
+  }
+}

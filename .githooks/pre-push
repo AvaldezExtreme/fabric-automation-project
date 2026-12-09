@@ -1,0 +1,11 @@
+#!/bin/sh
+# FACE pre-push hook: the release check must pass before anything reaches
+# GitHub (Railway deploys main automatically). Enabled per clone with:
+#   git config core.hooksPath .githooks
+# Never bypass with --no-verify without Claudio's explicit OK.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if [ -n "$(git status --porcelain backend frontend scripts)" ]; then
+  echo "! Uncommitted changes in backend/, frontend/ or scripts/ - the check tests your working copy, which is not exactly what you are pushing."
+fi
+echo "Running the FACE release check (npm run check)..."
+node scripts/check.mjs --against=origin/main
