@@ -6,9 +6,11 @@
   "private": true,
   "proxy": "http://localhost:3001",
   "dependencies": {
+    "@fontsource/dm-sans": "^5.3.1",
     "axios": "^1.6.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.263.1",
     "papaparse": "^5.5.3",
     "react": "^18.2.0",

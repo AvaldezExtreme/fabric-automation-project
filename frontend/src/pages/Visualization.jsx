@@ -334,7 +334,7 @@ function Visualization({ data, onNext, onBack }) {
 
   return (
     <div className="page-visualization" style={styles.container}>
-      <h2>Step 6: Network Topology Visualization</h2>
+      <h2>Network topology</h2>
       <p className="page-description">
         Closet-accurate fabric view - access closets uplink to the MDF, switches chain within each closet. Click any switch for its details.
       </p>

@@ -51,65 +51,23 @@ function Export({ data, onBack, onUpdate, onGoTo }) {
   const serialCount = Object.keys(effectiveSerialMap).length;
   const totalSwitches = data.switches?.length || 0;
 
+  // JSZip is bundled with FACE (loaded on first download, no outside CDN)
   const downloadAsZip = async (filesToDownload, zipName) => {
-    try {
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-      
-      script.onload = async () => {
-        const JSZip = window.JSZip;
-        const zip = new JSZip();
-
-        console.log(`📦 Adding ${filesToDownload.length} files to ZIP...`);
-
-        // Add files - ensure content is STRING
-        filesToDownload.forEach((file, idx) => {
-          try {
-            // Convert to string if it's an object
-            let content = file.content;
-            if (typeof content !== 'string') {
-              console.log(`⚠️ File ${idx} (${file.filename}): Converting object to string`);
-              content = JSON.stringify(content, null, 2);
-            }
-
-            zip.file(file.filename, content);
-            console.log(`✅ Added: ${file.filename} (${content.length} bytes)`);
-          } catch (error) {
-            console.error(`❌ Error adding file ${file.filename}:`, error);
-          }
-        });
-
-        console.log('💾 Generating ZIP blob...');
-
-        // Generate ZIP
-        const blob = await zip.generateAsync({ type: 'blob' });
-        console.log(`✅ ZIP generated: ${blob.size} bytes`);
-
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = zipName;
-        document.body.appendChild(link);
-        
-        console.log(`⬇️ Triggering download: ${zipName}`);
-        link.click();
-        
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-
-        console.log('✅ ZIP download complete');
-      };
-
-      script.onerror = (error) => {
-        console.error('❌ Failed to load JSZip from CDN:', error);
-        alert('Error: Could not load ZIP library from CDN. Check internet connection.');
-      };
-
-      document.head.appendChild(script);
-    } catch (error) {
-      console.error('❌ ZIP error:', error);
-      alert(`Error: ${error.message}`);
-    }
+    const { default: JSZip } = await import('jszip');
+    const zip = new JSZip();
+    filesToDownload.forEach((file) => {
+      const content = typeof file.content === 'string' ? file.content : JSON.stringify(file.content, null, 2);
+      zip.file(file.filename, content);
+    });
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = zipName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const downloadAllFiles = async () => {

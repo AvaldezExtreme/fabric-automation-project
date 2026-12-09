@@ -29,11 +29,11 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      // No inline scripts. One exception, pinned to the exact file: JSZip, which
-      // Export.jsx loads on demand to build the download package.
-      scriptSrc: ["'self'", 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'],
-      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], // React style props need unsafe-inline; DM Sans from Google Fonts
-      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      // FACE loads nothing from outside: JSZip and DM Sans are bundled (v2.20.3).
+      // npm run check fails if the frontend starts loading an outside resource.
+      scriptSrc: ["'self'"],                  // no inline scripts, no CDNs
+      styleSrc: ["'self'", "'unsafe-inline'"],  // React style props need unsafe-inline
+      fontSrc: ["'self'", 'data:'],
       imgSrc: ["'self'", 'data:', 'https:'],
       connectSrc: ["'self'"],
       objectSrc: ["'none'"],
