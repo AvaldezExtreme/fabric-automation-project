@@ -1,4 +1,8 @@
-import XLSX from 'xlsx';
+// SheetJS 0.20 (official build from cdn.sheetjs.com - the npm copy stopped at
+// the vulnerable 0.18.5). Its ESM build needs the fs module handed in for readFile.
+import * as XLSX from 'xlsx';
+import * as fs from 'fs';
+XLSX.set_fs(fs);
 import { sanitizeInput } from '../middleware/validation.js';
 
 const workbookToSheets = (workbook) => {

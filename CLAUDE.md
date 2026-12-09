@@ -14,6 +14,10 @@ The owner is Claudio (Alex) Valdez.
   validator result against `origin/main` (what is live). A difference fails
   the check. Only after Claudio approves the exact output change, push with
   `FACE_CONFIG_CHANGE_OK=1`.
+- The check runs the old and new engine on the SAME installed packages, so it
+  cannot see a library upgrade. Upgrading a library that touches parsing,
+  generation or sign-in (xlsx, exceljs, jsonwebtoken, ...) needs its own
+  old-vs-new comparison (v2.20.4 compared xlsx 0.18.5 vs 0.20.3 cell by cell).
 - Before deploying, tag the current live commit `vX.Y-stable` as a rollback point.
 - Stamp the version on every release: `frontend/src/App.jsx` (footer and
   `appVersion`) and `frontend/src/pages/Login.jsx`, format `vX.Y (VYYMMDDseq)`.
