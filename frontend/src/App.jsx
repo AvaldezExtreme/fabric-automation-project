@@ -15,6 +15,7 @@ import './styles/ExtremeTheme.css';
 import './styles/App.css';
 import './styles/Themes.css';
 import './styles/Flow.css';
+import { COPYRIGHT, BUILT_WITH } from './utils/about.js';
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -188,7 +189,7 @@ function App() {
     const project = {
       faceProject: true,
       projectVersion: 2,
-      appVersion: 'v2.21 (V2612093)',
+      appVersion: 'v2.22 (V2612101)',
       savedAt: new Date().toISOString(),
       currentStep,
       stepName: steps[currentStep].name,
@@ -576,12 +577,12 @@ function App() {
       {/* Footer */}
       <footer className="app-footer">
         <div className="footer-content">
-          <p>© 2026 Extreme Networks, Inc. | FACE - Fabric Auto Configuration Engine v2.21 (V2612093)</p>
+          <p>{COPYRIGHT} | FACE - Fabric Auto Configuration Engine v2.22 (V2612101) | {BUILT_WITH}</p>
           <div className="footer-links">
-            <a href="#">Documentation</a>
-            <a href="#">Support</a>
-            <a href="#">Terms</a>
-            <a href="#">Privacy</a>
+            <a href="/docs/" target="_blank" rel="noopener noreferrer">Documentation</a>
+            <a href="/docs/feedback.html" target="_blank" rel="noopener noreferrer">Feedback</a>
+            <a href="/docs/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>
+            <a href="/docs/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a>
           </div>
         </div>
       </footer>

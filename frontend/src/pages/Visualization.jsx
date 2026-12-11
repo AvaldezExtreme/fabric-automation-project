@@ -11,6 +11,7 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import { buildClosetTopology } from '../utils/closetTopology.js';
 import { isFaDelivered, FA_TOOLTIP } from '../utils/faDelivered.js';
+import { COPYRIGHT, BUILT_WITH } from '../utils/about.js';
 
 // Extreme Networks approved palette (see ExtremeTheme.css)
 const BRAND = {
@@ -570,7 +571,7 @@ function PDFContent({ sites, settings }) {
           ))}
 
           <div style={{ paddingTop: '8px', fontSize: '10px', color: '#6b7280' }}>
-            © 2026 Extreme Networks, Inc. | FACE — Fabric Auto Configuration Engine
+            {COPYRIGHT} | FACE — Fabric Auto Configuration Engine | {BUILT_WITH}
           </div>
         </div>
       ))}

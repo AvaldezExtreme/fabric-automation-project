@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>Privacy and your data - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">About</div>
+      <h1>Privacy and your data</h1>
+      <p>What FACE keeps, what it does not keep, and where your design lives.</p>
+    </div>
+
+    <h2>Your network design</h2>
+    <ul>
+      <li><strong>Excel uploads</strong> are read in memory to build the design and are not saved on the server.</li>
+      <li><strong>Configs and the download zip</strong> are built for your request and sent to your browser. The server does not keep a copy.</li>
+      <li><strong>Projects</strong> are saved as a file on your PC, only when you click Save. FACE has no copy of them.</li>
+      <li>FACE never connects to your switches, to Site Engine or to any other system on your network.</li>
+    </ul>
+
+    <h2>What the server keeps</h2>
+    <table>
+      <tr><th>Data</th><th>Why</th></tr>
+      <tr><td>Your account: user name, organization, role, a hashed password (never the password itself), when it was created and when you last signed in</td><td>To sign you in</td></tr>
+      <tr><td>Invite links: a hash of the link, the organization, when it expires and who used it</td><td>To create accounts safely</td></tr>
+      <tr><td>An activity log: sign-ins, account changes and, for each download, the organization name and the number of switches</td><td>Accountability. It never contains the design, the subnets or the configs.</td></tr>
+    </table>
+    <p>Like any web service, the hosting platform also keeps short-lived technical logs (requests and errors) to keep the service running.</p>
+
+    <h2>In your browser</h2>
+    <ul>
+      <li>Your sign-in token and user name are kept in the browser's local storage, so you stay signed in. A session lasts 24 hours.</li>
+      <li>Your light or dark theme choice is kept the same way.</li>
+      <li>FACE uses no cookies for tracking, no analytics and no advertising. It loads nothing from other websites: fonts, scripts and these pages are all served by FACE itself.</li>
+    </ul>
+
+    <h2>Handling the files you download</h2>
+    <p>The configs describe your network: addresses, VLANs, and a web-server password in clear text. Treat the zip
+      like any other sensitive network document - share it only with the people deploying it, and change the password
+      after deployment.</p>
+
+    <h2>Questions</h2>
+    <p>See <a href="feedback.html">Feedback</a>. The terms of use are on <a href="terms.html">Terms</a>.</p>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

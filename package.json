@@ -1,7 +1,7 @@
 {
   "name": "network-config-automation",
   "version": "1.0.0",
-  "description": "Extreme Networks Switch Configuration & Auto-Onboarding Tool",
+  "description": "FACE - Fabric Auto Configuration Engine: Extreme Fabric Engine configs and Site Engine onboarding files from one fabric design",
   "main": "backend/server.js",
   "type": "module",
   "scripts": {
@@ -16,8 +16,8 @@
     "configuration",
     "automation"
   ],
-  "author": "",
-  "license": "PROPRIETARY",
+  "author": "Claudio Alexander Valdez",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

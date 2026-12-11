@@ -25,5 +25,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.0.4",
     "vite": "^4.4.9"
-  }
+  },
+  "author": "Claudio Alexander Valdez",
+  "license": "SEE LICENSE IN LICENSE"
 }

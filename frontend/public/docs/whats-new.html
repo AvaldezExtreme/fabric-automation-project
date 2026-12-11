@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>What's new - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">About</div>
+      <h1>What's new</h1>
+      <p>FACE releases, newest first. The version and build number are shown at the bottom of every FACE screen.</p>
+    </div>
+
+    <h2>December 2026</h2>
+    <table>
+      <tr><th>Version</th><th>Date</th><th>What changed</th></tr>
+      <tr><td>v2.22</td><td>Dec 10</td><td>This documentation: How-to, What to expect, Excel template guide, Fabric Engine 9.4 command guide
+        with the official PDFs, deployment checklist, troubleshooting and glossary. Authorship and copyright shown in the app,
+        the template, the topology PDF and one header line in every config.</td></tr>
+      <tr><td>v2.21</td><td>Dec 10</td><td>DHCP mode: one central DHCP server (or pair) for everyone, or a server per site. New
+        DHCP columns (Z-AB) in the Excel template.</td></tr>
+      <tr><td>v2.20.1 - v2.20.4</td><td>Dec 7-9</td><td>Security hardening, in-app help, admin-only changes; FACE loads nothing
+        from outside sites; library updates; download and sign-in fixes.</td></tr>
+      <tr><td>v2.20</td><td>Dec 4</td><td>New 5-step workflow (Start, Design, Review &amp; Validate, Topology, Serials &amp; Download) and brand refresh.</td></tr>
+      <tr><td>v2.19</td><td>Dec 2</td><td>Comments in configs use <code>#</code>; uplinks can be partly filled (missing parts are
+        commented with the commands to add later); serial numbers move to the Download step.</td></tr>
+      <tr><td>v2.18</td><td>Dec 2</td><td>New start screen.</td></tr>
+      <tr><td>v2.17</td><td>Dec 2</td><td>Routing toward the ISP on siloed sites.</td></tr>
+      <tr><td>v2.16 - v2.16.1</td><td>Dec 2</td><td>Site Engine onboarding: one config template and one CSV per district;
+        onboarding VLAN comes before the management VLAN; one district web password.</td></tr>
+    </table>
+
+    <h2>November 2026</h2>
+    <table>
+      <tr><th>Version</th><th>Date</th><th>What changed</th></tr>
+      <tr><td>v2.15 - v2.15.1</td><td>Nov 13</td><td>Drag and drop upload fixed and made obvious; subnet overlap checks; the
+        CSVs use the same management addressing as the configs.</td></tr>
+      <tr><td>v2.14 - v2.14.2</td><td>Nov 9-13</td><td>Onboarding gateway and uplinks, driven by how the sites connect.</td></tr>
+      <tr><td>v2.12 - v2.13</td><td>Nov 5</td><td>Toolbox command builders: SNMP v2c/v3, VLAN, ports, core pair, verify; login banner.</td></tr>
+      <tr><td>v2.11 - v2.11.1</td><td>Nov 5</td><td>Customer accounts through single-use invite links; switch management on SSH and HTTPS only.</td></tr>
+    </table>
+
+    <h2>October 2026</h2>
+    <table>
+      <tr><th>Version</th><th>Date</th><th>What changed</th></tr>
+      <tr><td>v2.10 - v2.10.1</td><td>Oct 22 - Nov 5</td><td>Fabric Extend: real IP tunnel configuration between sites, for every
+        project; ISP MTU note.</td></tr>
+    </table>
+
+    <h2>August 2026</h2>
+    <table>
+      <tr><th>Version</th><th>Date</th><th>What changed</th></tr>
+      <tr><td>v2.9 - v2.9.5</td><td>Aug 28</td><td>Wizard v2 with guided questions; correct voice c-vid; SSID VLANs for Fabric
+        Attach; L2 multicast; PDF and CSV fixes.</td></tr>
+      <tr><td>v2.8 - v2.8.1</td><td>Aug 27-28</td><td>Segmented VRF for every design; hybrid architecture.</td></tr>
+      <tr><td>v2.6 - v2.7.2</td><td>Aug 26</td><td>Intake wizard and Segmented VRF (Fabric Engine 9.4); I-SIDs start with 2 or 3
+        (Layer) instead of 12 or 13; dark mode; official icons.</td></tr>
+      <tr><td>v2.5 - v2.5.2</td><td>Aug 26</td><td>Save a project to your PC and resume it later.</td></tr>
+      <tr><td>v2.3 - v2.4</td><td>Aug 26</td><td>Routed-closet designs (a subnet per closet); validator rewrite with real findings only.</td></tr>
+      <tr><td>v2.2 - v2.2.2</td><td>Aug 21</td><td>Closet-accurate topology and all-sites PDF.</td></tr>
+      <tr><td>v2.1</td><td>Aug 20</td><td>In-app Excel template, sample data, row-level feedback, editable review.</td></tr>
+      <tr><td>v2.0</td><td>Aug 17</td><td>First production release.</td></tr>
+    </table>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

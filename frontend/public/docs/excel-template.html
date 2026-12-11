@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>Excel template field guide - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">Reference</div>
+      <h1>Excel template field guide</h1>
+      <p>Every column of the FACE data template (A to AB): what it means, whether you fill it, and an example.</p>
+    </div>
+
+    <h2>How the template works</h2>
+    <p>Download the template from the FACE start screen. It has two sheets:</p>
+    <ul>
+      <li><strong>Instructions</strong> - a short version of this page.</li>
+      <li><strong>Fabric Data</strong> - where your design goes. Purple headers are columns you fill in; green headers
+        are <strong>auto-calculated</strong> and locked.</li>
+    </ul>
+    <p>Rows 2-5 are a gray working example (Lincoln High School, site 10) and row 6 is an orange banner. Type your own
+      data from row 7 down, then delete rows 2-6 before you upload. If you forget, FACE recognizes the example rows and
+      ignores them.</p>
+    <div class="tip"><strong>Two kinds of rows.</strong> A <em>switch row</em> has a Closet and a SwitchType, so a
+      SwitchName is built for it. A <em>VLAN-only row</em> leaves Closet and SwitchType blank; it just adds a VLAN to the
+      site. A site needs at least one switch row; every VLAN can sit on its own row.</div>
+
+    <h2>Columns</h2>
+    <p><span class="pill bad">Required</span> must be filled on every row that uses it.
+       <span class="pill warn">Optional</span> can be blank.
+       <span class="pill ok">Auto</span> fills itself - do not type in it.</p>
+    <table>
+      <tr><th>Col</th><th>Header</th><th>Fill?</th><th>What it is</th><th>Example</th></tr>
+      <tr><td>A</td><td>Location</td><td><span class="pill bad">Required</span></td><td>Full site name.</td><td>LINCOLN HIGH SCHOOL</td></tr>
+      <tr><td>B</td><td>Service Application</td><td><span class="pill bad">Required</span></td><td>Short site code, up to 4 letters. Used in switch and I-SID names.</td><td>LHS</td></tr>
+      <tr><td>C</td><td>Layer</td><td><span class="pill bad">Required</span></td><td>2 for a Layer 2 VSN (most designs), 3 for a Layer 3 VSN. First digit of the I-SID.</td><td>2</td></tr>
+      <tr><td>D</td><td>Site</td><td><span class="pill bad">Required</span></td><td>Unique site number. Drives the I-SID, the CLIP and the onboarding subnet, so never reuse one.</td><td>10</td></tr>
+      <tr><td>E</td><td>Edge Vlans</td><td><span class="pill bad">Required</span></td><td>VLAN ID, 1-4094.</td><td>16</td></tr>
+      <tr><td>F</td><td>Name</td><td><span class="pill bad">Required</span></td><td>VLAN name. Keep the same name for the same VLAN ID at every site. The management VLAN's name should contain "mgmt".</td><td>VoIP</td></tr>
+      <tr><td>G</td><td>Subnet</td><td><span class="pill bad">Required</span></td><td>The VLAN's subnet at this site, in CIDR form, as the network address. The gateway is .1.</td><td>10.110.16.0/24</td></tr>
+      <tr><td>H</td><td>DeviceType</td><td><span class="pill bad">Required</span></td><td>data, voice, ap or camera (dropdown). Drives the auto-sense port settings.</td><td>voice</td></tr>
+      <tr><td>I</td><td>Layer 2 VSN I-SID</td><td><span class="pill ok">Auto</span></td><td>Layer + Site + VLAN as 4 digits.</td><td>2 + 10 + 0016 = 2100016</td></tr>
+      <tr><td>J</td><td>I-SID Name</td><td><span class="pill ok">Auto</span></td><td>Service Application + VLAN Name.</td><td>LHS-VoIP</td></tr>
+      <tr><td>K</td><td>Layer 3 VSN I-SID (VRF)</td><td><span class="pill warn">Optional</span></td><td>Only for Layer 3 VSN designs. Leave blank otherwise.</td><td></td></tr>
+      <tr><td>L</td><td>DistrictName</td><td><span class="pill bad">Required</span></td><td>Organization name. Names the download (<code>&lt;District&gt;-Configs.zip</code>).</td><td>DEMO DISTRICT</td></tr>
+      <tr><td>M</td><td>DefaultGateway</td><td><span class="pill bad">Required</span> on switch rows</td><td>Gateway of the site's management network.</td><td>10.110.8.1</td></tr>
+      <tr><td>N</td><td>SwitchName</td><td><span class="pill ok">Auto</span></td><td>Service Application + Closet + number. A second row with the same closet gets -2. Spaces become dashes.</td><td>LHS-IDF1-1</td></tr>
+      <tr><td>O</td><td>SwitchType</td><td><span class="pill bad">Required</span> on switch rows</td><td>L3 for the core (usually the MDF), L2 for access switches.</td><td>L2</td></tr>
+      <tr><td>P</td><td>SiteID</td><td><span class="pill ok">Auto</span></td><td>Copies the Site column.</td><td>10</td></tr>
+      <tr><td>Q</td><td>MgmtVLAN</td><td><span class="pill ok">Auto</span>, can be overwritten</td><td>Finds the site VLAN whose name contains "mgmt". Type over it if your management VLAN is named differently.</td><td>8</td></tr>
+      <tr><td>R</td><td>Ports</td><td><span class="pill warn">Optional</span></td><td>Leave blank normally. On a routed-closet design, <code>Loopback x.x.x.x</code> gives the switch its own CLIP address instead of <code>&lt;site&gt;.1.1.1</code>.</td><td>Loopback 10.255.10.2</td></tr>
+      <tr><td>S</td><td>Closet</td><td><span class="pill bad">Required</span> on switch rows</td><td>Closet name: MDF1, IDF1, "MDF A115", ... Generates the switch name.</td><td>IDF1</td></tr>
+      <tr><td>T</td><td>Text Formula For Site</td><td><span class="pill ok">Auto</span></td><td>Hidden helper (VLAN as 4 digits) used by the I-SID formula.</td><td>0016</td></tr>
+      <tr><td>U</td><td>Uplink VLAN</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Routed hand-off out of the fabric: toward the ISP on a siloed site, or toward the firewall on the core site. 2-4059.</td><td>5</td></tr>
+      <tr><td>V</td><td>Uplink Name</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Name of that VLAN.</td><td>ISP-WAN</td></tr>
+      <tr><td>W</td><td>Uplink IP</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>The core's address on the hand-off, in CIDR form.</td><td>10.254.253.10/24</td></tr>
+      <tr><td>X</td><td>Uplink Port</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Port facing the ISP or firewall.</td><td>1/48</td></tr>
+      <tr><td>Y</td><td>Uplink Gateway</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Next hop. Becomes the default route.</td><td>10.254.253.1</td></tr>
+      <tr><td>Z</td><td>DHCP Mode</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Central (one server or pair for everyone) or Per site (each site has its own).</td><td>Central</td></tr>
+      <tr><td>AA</td><td>DHCP Server 1</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>DHCP server the VLAN interfaces relay to.</td><td>10.1.1.10</td></tr>
+      <tr><td>AB</td><td>DHCP Server 2</td><td><span class="pill warn">Optional</span>, L3 row only</td><td>Second DHCP server, if you have one.</td><td>10.1.1.11</td></tr>
+    </table>
+
+    <h2>Uplink and DHCP columns</h2>
+    <p>Both groups go only on the <strong>L3 core's row</strong>. FACE ignores them on other rows and tells you so.</p>
+    <ul>
+      <li><strong>Partly filled is fine.</strong> Fill what you know now (for example VLAN, name and port) and leave
+        the IP and gateway until the ISP gives them to you. Anything missing is written into the config as a comment
+        with the commands to add later.</li>
+      <li><strong>DHCP, central:</strong> fill Mode and the servers once, on the first site's core row.</li>
+      <li><strong>DHCP, per site:</strong> fill Mode and the servers on every site's core row.</li>
+      <li><strong>Leave DHCP blank</strong> to decide in FACE (Design &gt; System settings). With no server at all, the
+        configs leave DHCP relay out and add the commands as comments.</li>
+    </ul>
+
+    <h2>A worked example</h2>
+    <p>One site, a core in MDF1 and two access closets, four VLANs:</p>
+    <table>
+      <tr><th>Row</th><th>B</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th><th>O</th><th>S</th><th>Result</th></tr>
+      <tr><td>7</td><td>LHS</td><td>10</td><td>8</td><td>Netmgmt</td><td>10.110.8.0/24</td><td>ap</td><td>L3</td><td>MDF1</td><td>Switch LHS-MDF1-1, I-SID 2100008</td></tr>
+      <tr><td>8</td><td>LHS</td><td>10</td><td>16</td><td>VoIP</td><td>10.110.16.0/24</td><td>voice</td><td>L2</td><td>IDF1</td><td>Switch LHS-IDF1-1, I-SID 2100016</td></tr>
+      <tr><td>9</td><td>LHS</td><td>10</td><td>24</td><td>Data</td><td>10.110.24.0/24</td><td>data</td><td>L2</td><td>IDF2</td><td>Switch LHS-IDF2-1, I-SID 2100024</td></tr>
+      <tr><td>10</td><td>LHS</td><td>10</td><td>32</td><td>Cameras</td><td>10.110.32.0/24</td><td>camera</td><td></td><td></td><td>VLAN only, I-SID 2100032</td></tr>
+    </table>
+    <p>Columns A, C, L and M are the same on every row here (LINCOLN HIGH SCHOOL, 2, DEMO DISTRICT, 10.110.8.1).</p>
+
+    <h2>Common mistakes</h2>
+    <table>
+      <tr><th>What you see</th><th>Why</th><th>Fix</th></tr>
+      <tr><td>Empty cells turn red</td><td>A VLAN row is missing something the formulas need.</td><td>Fill Service Application, Layer, Site, Edge Vlans and Name.</td></tr>
+      <tr><td>"Subnet ... is not CIDR format"</td><td>The subnet has no /length, or has a mask.</td><td>Use <code>10.110.16.0/24</code>.</td></tr>
+      <tr><td>"I-SID ... already used"</td><td>Two sites share a Site number, or a VLAN is entered twice.</td><td>Give each site its own number.</td></tr>
+      <tr><td>"VLAN Name Consistency" warning</td><td>The same VLAN ID has two names within one site.</td><td>Use one name per VLAN ID (ideally the same at every site).</td></tr>
+      <tr><td>A switch is missing in FACE</td><td>Closet or SwitchType is blank, so no SwitchName was built.</td><td>Fill both on that row.</td></tr>
+    </table>
+    <p>See <a href="troubleshooting.html">Troubleshooting</a> for every check FACE runs.</p>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

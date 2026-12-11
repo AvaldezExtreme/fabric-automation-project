@@ -20,6 +20,7 @@
 import { stringify } from 'csv-stringify/sync';
 import { mgmtAddressFor } from './mgmtAddressing.js';
 import { webPasswordLines } from './configGenerator.js';
+import { configCreditLine } from './attribution.js';
 
 const pad4 = (n) => String(n).padStart(4, '0');
 const siteIdCol = (siteId) => (parseInt(siteId) < 100 ? String(parseInt(siteId)).padStart(2, '0') : String(siteId));
@@ -223,6 +224,7 @@ export const generateSiteEngineFiles = (switches, settings = {}, districtName = 
   const out = [
     `## FACE Site Engine config template - ${district}`,
     `## Generated ${new Date().toISOString()} - apply with the "Apply Config Template" workflow`,
+    configCreditLine('##'),
     `## CSV file: ${fileBase}-SiteEngine.csv (index: Serial Number). Variables $<...> are CSV columns.`,
     '## L2_ACCESS switches only: L3s keep their FACE console config.',
     '## The mgmt VLAN and IP come from the Onboard Mgmt VLAN workflow.',

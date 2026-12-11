@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>What to expect - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">Start here</div>
+      <h1>What to expect</h1>
+      <p>What FACE does, what it needs from you, what it gives you back - and, just as important, what it leaves to you.</p>
+    </div>
+
+    <h2>What FACE is</h2>
+    <p>FACE is a web tool for designing and building Extreme Fabric Engine 9.4 networks, built around the way
+      school districts and multi-site organizations are actually deployed. You describe the design once - sites,
+      VLANs, subnets, closets and switches - in the FACE Excel template, in the built-in wizard, or by bringing your
+      own spreadsheet. FACE then:</p>
+    <ul>
+      <li>checks the design for the mistakes that break a fabric (duplicate I-SIDs, overlapping subnets, bad addresses, ...),</li>
+      <li>writes a complete configuration for every switch - L3 cores and L2 access switches,</li>
+      <li>builds the Site Engine files that onboard the access switches with zero touch,</li>
+      <li>draws the topology, so you can check the design visually and export it as a PDF.</li>
+    </ul>
+    <p>FACE never connects to your switches or to Site Engine. It produces files; you stay in control of what is loaded and when.</p>
+
+    <h2>What you need before you start</h2>
+    <table>
+      <tr><th>Information</th><th>Needed?</th><th>Example</th></tr>
+      <tr><td>Each site: a number, a short code (up to 4 letters) and its name</td><td><span class="pill bad">Required</span></td><td>10 · LHS · Lincoln High School</td></tr>
+      <tr><td>The VLANs: ID, name and device type (data, voice, ap, camera)</td><td><span class="pill bad">Required</span></td><td>16 · VoIP · voice</td></tr>
+      <tr><td>A subnet for each VLAN at each site</td><td><span class="pill bad">Required</span></td><td>10.110.16.0/24</td></tr>
+      <tr><td>The closets at each site and how many switches are in each</td><td><span class="pill bad">Required</span></td><td>MDF1 (core), IDF1, IDF2</td></tr>
+      <tr><td>Which VLAN is the management VLAN</td><td><span class="pill bad">Required</span></td><td>8 · Netmgmt</td></tr>
+      <tr><td>How the sites connect: one fabric over fiber, separate fabrics per site, or Fabric Extend across the ISP</td><td><span class="pill bad">Required</span></td><td>Siloed fabrics</td></tr>
+      <tr><td>Uplink out of the fabric (ISP or firewall): VLAN, IP, port, gateway</td><td><span class="pill">Optional</span></td><td>VLAN 5 · 10.254.253.10/24 · 1/48 · 10.254.253.1</td></tr>
+      <tr><td>Routing toward the ISP (siloed sites): static, OSPF, RIP or BGP and its details</td><td><span class="pill">Optional</span></td><td>OSPF area 0.0.0.0 with MD5</td></tr>
+      <tr><td>DHCP servers the VLANs relay to - one set for the district, or per site</td><td><span class="pill">Optional</span></td><td>10.1.1.10, 10.1.1.11</td></tr>
+      <tr><td>Wireless and camera vendors, and whether you use IP multicast</td><td><span class="pill">Optional</span></td><td>Extreme wireless · Verkada</td></tr>
+      <tr><td>Switch serial numbers</td><td><span class="pill">Optional</span></td><td>Needed for the Site Engine CSVs; can be added at the end</td></tr>
+    </table>
+    <div class="tip"><b>Missing something? Start anyway.</b> Uplinks and DHCP servers can be left out. FACE builds everything else and
+      puts the missing commands into the config as <code>#</code> comments, ready to fill in later.</div>
+
+    <h2>What you get</h2>
+    <p>One download - <code>&lt;District&gt;-Configs.zip</code> - with everything for the whole district:</p>
+    <table>
+      <tr><th>File</th><th>What it is</th><th>Used for</th></tr>
+      <tr><td><code>&lt;switch&gt;_L3_config.txt</code></td><td>Full configuration for each L3 core</td><td>Loaded on the core from the console before the site goes live</td></tr>
+      <tr><td><code>&lt;switch&gt;_L2_config.txt</code></td><td>Full configuration for each L2 access switch</td><td>Reference, staging or manual loading; in a zero-touch rollout Site Engine pushes the same settings</td></tr>
+      <tr><td><code>&lt;District&gt;-Template.cfg</code></td><td>Site Engine config template for the access switches</td><td>The "Apply Config Template" workflow in Site Engine</td></tr>
+      <tr><td><code>&lt;District&gt;-SiteEngine.csv</code></td><td>One row per switch, indexed by serial number</td><td>The Site Engine onboarding workflows (management address) and the config template</td></tr>
+      <tr><td><code>mgmt.csv</code></td><td>Serial number to management VLAN, IP, mask and gateway</td><td>The "Onboard Mgmt VLAN" workflow (only when serials are entered)</td></tr>
+      <tr><td><code>&lt;District&gt;-Serials.csv</code></td><td>Switch name, site and serial number</td><td>Your records (only when serials are entered)</td></tr>
+    </table>
+    <p>You can also export a validation report (.txt) on Review &amp; Validate and the topology as a PDF.</p>
+
+    <h2>How FACE builds the design</h2>
+    <p>FACE follows one set of conventions everywhere, so every site looks the same and every file agrees with every other file.</p>
+    <table>
+      <tr><th>Item</th><th>Convention</th><th>Example</th></tr>
+      <tr><td>Switch names</td><td>Site code - closet - number</td><td>LHS-MDF1-1, LHS-IDF2-1</td></tr>
+      <tr><td>VLAN I-SIDs</td><td>Layer (2 for an L2 VSN) + site number + VLAN as 4 digits</td><td>Site 10, VLAN 8 &rarr; 2100008</td></tr>
+      <tr><td>VLAN gateways</td><td>The first address (.1) of each subnet, on the L3 core</td><td>10.110.16.1</td></tr>
+      <tr><td>L3 core management</td><td>A management CLIP: site number + .1.1.1 (or a loopback you give in the Ports column)</td><td>10.1.1.1/32</td></tr>
+      <tr><td>L2 management</td><td>Next addresses in the management subnet, per site, starting at .2; gateway .1</td><td>10.110.8.2, 10.110.8.3</td></tr>
+      <tr><td>Onboarding</td><td>VLAN 4048, I-SID 15999999; gateway on the core 10.48.&lt;site&gt;.1/24</td><td>10.48.10.1/24</td></tr>
+      <tr><td>Edge ports</td><td>Auto-sense by device type: data, voice (with the voice VLAN), Fabric Attach for APs and FA-capable cameras</td><td>auto-sense voice i-sid 2100016 c-vid 16</td></tr>
+      <tr><td>Management access</td><td>SSH on, Telnet off; web server HTTPS only with one district web password</td><td>web-server secure-only</td></tr>
+      <tr><td>Login banner</td><td>The site name, or your own text with {site}, {switch}, {siteId}</td><td>LINCOLN HIGH SCHOOL</td></tr>
+    </table>
+    <div class="note"><b>Use two-digit site numbers (10-99).</b> The site number is part of every I-SID and of the onboarding subnet,
+      so keep it unique per site. Two-digit numbers keep every I-SID the same length.</div>
+
+    <h2>When something is missing</h2>
+    <p>FACE does not guess. If a value it needs is not there, it leaves that piece out and says so:</p>
+    <ul>
+      <li><b>In the config:</b> a <code>#</code> comment block that names what is missing and lists the exact commands to add later.</li>
+      <li><b>In Design:</b> a note and a single confirmation before you continue.</li>
+      <li><b>In Review &amp; Validate:</b> a warning naming the sites affected.</li>
+    </ul>
+    <pre><code><span class="c"># DHCP relay LEFT OUT in FACE (no DHCP server entered) - add later:</span>
+<span class="c">#   ip dhcp-relay</span>
+<span class="c">#   enable</span>
+<span class="c">#   ip dhcp-relay fwd-path &lt;DHCP-SERVER&gt; enable</span></code></pre>
+    <p>Comments start with <code>#</code>, which Fabric Engine ignores, so the file can be loaded as it is.</p>
+
+    <h2>Validation: errors and warnings</h2>
+    <ul>
+      <li><b>Errors</b> would produce a broken or conflicting network - a duplicate I-SID, overlapping subnets, an invalid IP. They <b>block the download</b> until fixed. Most can be fixed right on Review &amp; Validate (click a switch, then Edit).</li>
+      <li><b>Warnings</b> are things worth a second look that FACE can still build - for example a site with no DHCP server. You confirm them once.</li>
+    </ul>
+    <p>The full list is on <a href="troubleshooting.html">Troubleshooting</a>.</p>
+
+    <h2>What FACE leaves to you</h2>
+    <ul>
+      <li><b>Review before you load.</b> FACE builds configs from your data and its conventions. Read each config - especially the core configs, uplinks and ISP routing - before it goes on a switch. Test in a lab or on one site first.</li>
+      <li><b>Equipment outside the fabric.</b> FACE does not configure firewalls, ISP routers, wireless controllers or cameras.</li>
+      <li><b>DHCP servers.</b> FACE configures the relay; you create the scopes - one per VLAN subnet, plus one for each onboarding subnet (10.48.&lt;site&gt;.0/24).</li>
+      <li><b>Site Engine.</b> FACE builds the files Site Engine needs; the workflows, sites and discovery are set up in Site Engine (see the <a href="deployment-checklist.html">deployment checklist</a>).</li>
+      <li><b>Passwords.</b> The web-server password is written in clear text in the configs. Change it after deployment.</li>
+      <li><b>Routed-closet designs</b> (a different subnet in every closet) come in through the Excel template; the wizard builds site-wide VLAN designs.</li>
+    </ul>
+
+    <h2>Your data and your session</h2>
+    <ul>
+      <li>Your Excel file is read in memory and not stored. Projects and configs stay on your PC.</li>
+      <li>Save the project to your PC at any time (header, save icon) and reopen it later from Start.</li>
+      <li>A session lasts 24 hours. Save your project before you leave it for long.</li>
+    </ul>
+    <p>Details: <a href="privacy.html">Privacy &amp; your data</a>.</p>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

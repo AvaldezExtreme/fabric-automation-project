@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>Troubleshooting, FAQ and glossary - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">Reference</div>
+      <h1>Troubleshooting, FAQ and glossary</h1>
+      <p>What each validation check means and how to fix it, answers to common questions, and the terms used across FACE.</p>
+    </div>
+
+    <h2>Validation checks</h2>
+    <p>Review &amp; Validate runs these checks on every design.
+      <span class="pill bad">Error</span> blocks the download until fixed.
+      <span class="pill warn">Warning</span> can be built; you confirm it once.
+      <span class="pill ok">Info</span> is for your information.</p>
+    <table>
+      <tr><th>Check</th><th>If it fails</th><th>What it means</th><th>How to fix it</th></tr>
+      <tr><td>Switches Present</td><td><span class="pill bad">Error</span></td><td>No switches were found in the design.</td><td>Every site needs at least one row with a Closet and a SwitchType.</td></tr>
+      <tr><td>L3 Switches Present</td><td><span class="pill ok">Info</span></td><td>No L3 core was found. Expected only if a firewall is the gateway.</td><td>Set SwitchType L3 on each site's core row.</td></tr>
+      <tr><td>VLAN-I-SID Mapping</td><td><span class="pill bad">Error</span></td><td>No VLAN is mapped to an I-SID.</td><td>Fill Layer, Site and Edge Vlans so the I-SID column builds.</td></tr>
+      <tr><td>VLAN ID Range</td><td><span class="pill bad">Error</span></td><td>A VLAN ID is outside 1-4094.</td><td>Correct the Edge Vlans value.</td></tr>
+      <tr><td>VLAN Name Consistency</td><td><span class="pill warn">Warning</span></td><td>One VLAN ID has two names within a site.</td><td>Use one name per VLAN ID.</td></tr>
+      <tr><td>I-SID Range</td><td><span class="pill bad">Error</span></td><td>An I-SID is outside 4096-16777215.</td><td>Check Layer, Site and VLAN; use site numbers 10-99.</td></tr>
+      <tr><td>I-SID Uniqueness</td><td><span class="pill bad">Error</span></td><td>One I-SID is used by two different services.</td><td>Usually two sites share a Site number. Give each site its own.</td></tr>
+      <tr><td>I-SID Name Uniqueness</td><td><span class="pill warn">Warning</span></td><td>One I-SID name is used by more than one I-SID.</td><td>Give each site its own Service Application code.</td></tr>
+      <tr><td>CIDR Notation</td><td><span class="pill bad">Error</span></td><td>A subnet is not written as address/length.</td><td>Use <code>10.110.16.0/24</code>, not a mask.</td></tr>
+      <tr><td>Subnet Conflicts</td><td><span class="pill bad">Error</span></td><td>The same subnet is used by more than one service.</td><td>Give each VLAN at each site its own subnet.</td></tr>
+      <tr><td>Subnet Overlaps</td><td><span class="pill bad">Error</span></td><td>One range sits inside another (including onboarding, uplink and Fabric Extend links), so routing breaks.</td><td>Change one of the two ranges. Watch for 10.48.x.x, used for onboarding.</td></tr>
+      <tr><td>Subnet Network Address</td><td><span class="pill warn">Warning</span></td><td>A subnet does not start on its network address (for example 10.110.16.5/24).</td><td>Enter the network address (10.110.16.0/24); FACE puts the gateway on .1.</td></tr>
+      <tr><td>Management IP Addresses</td><td><span class="pill bad">Error</span></td><td>A management address is duplicated, invalid or outside the management subnet, or two cores share a CLIP.</td><td>Check MgmtVLAN, the management subnet size and any Loopback in Ports.</td></tr>
+      <tr><td>DHCP Servers</td><td><span class="pill warn">Warning</span></td><td>A site has no DHCP server, so its relay is left out (commented in the config).</td><td>Add servers in Design &gt; System settings, or add relay later.</td></tr>
+      <tr><td>DHCP Server IPs</td><td><span class="pill bad">Error</span></td><td>A DHCP server address is not a valid IP.</td><td>Correct the address.</td></tr>
+      <tr><td>ISIS Configuration</td><td><span class="pill ok">Info</span></td><td>How many cores carry the IS-IS (SPB) configuration.</td><td>Nothing to fix.</td></tr>
+    </table>
+    <p>On upload FACE also reports row-level problems with the Excel row number: a missing Name, a non-CIDR subnet, a
+      SwitchType that is not L2 or L3, or Uplink and DHCP values on a row that is not an L3 core.</p>
+
+    <h2>Frequently asked questions</h2>
+    <details><summary>The upload says no switches were found.</summary>
+      <p>A switch is a row with both a Closet and a SwitchType. Check that those columns are filled and that the header
+        row was not renamed. Start from a fresh template if in doubt.</p></details>
+    <details><summary>The Download button stays blocked.</summary>
+      <p>The design still has errors. Open Review &amp; Validate; most can be fixed right there (click the switch, then Edit).</p></details>
+    <details><summary>A config has a "LEFT OUT ... add later" comment.</summary>
+      <p>A value FACE needed was missing, so that piece was not configured. The comment lists the exact commands. Add the
+        value in FACE and download again, or type the commands on the switch.</p></details>
+    <details><summary>An access switch never onboards.</summary>
+      <p>Check, in order: the onboarding DHCP scope 10.48.&lt;site&gt;.0/24 exists and is reachable; the switch's serial
+        number in the Site Engine CSV matches the label (not TBD); Site Engine discovery covers the onboarding subnet;
+        the switch starts from a factory default config.</p></details>
+    <details><summary>Phones, APs or cameras land on the wrong VLAN.</summary>
+      <p>Port behavior follows the DeviceType of each VLAN. Make sure the voice VLAN is "voice", the AP management VLAN is
+        "ap" and the camera VLAN is "camera". Then check the device itself: auto-sense needs LLDP (phones) or Fabric Attach (APs).</p></details>
+    <details><summary>A command is rejected on the switch.</summary>
+      <p>The configs are written for Fabric Engine 9.4. Check the switch release first. Then look the command up in the
+        <a href="fabric-engine-9-4.html">command guide</a>. If it still fails, send <a href="feedback.html">feedback</a> with
+        the command and the switch model.</p></details>
+    <details><summary>I need to change the design after downloading.</summary>
+      <p>Open the saved project from Start, make the change and download again. Every file is rebuilt, so they stay consistent.</p></details>
+    <details><summary>My session expired.</summary>
+      <p>Sessions last 24 hours. Sign in again and open your saved project. Save often.</p></details>
+    <details><summary>Does FACE keep my design or my Excel file?</summary>
+      <p>No. The Excel file is read in memory and not stored; projects and configs stay on your PC. See <a href="privacy.html">Privacy</a>.</p></details>
+
+    <h2>Glossary</h2>
+    <dl class="gloss">
+      <dt>Fabric Engine</dt><dd>The Extreme switch operating system FACE writes configurations for (release 9.4).</dd>
+      <dt>Fabric / SPB</dt><dd>Shortest Path Bridging: one network of switches that carries every service over IS-IS, without spanning tree.</dd>
+      <dt>IS-IS</dt><dd>The routing protocol the fabric switches use to find each other and build paths.</dd>
+      <dt>I-SID</dt><dd>Service identifier: the number that ties a VLAN (or a VRF) to its service across the whole fabric.</dd>
+      <dt>L2 VSN</dt><dd>Layer 2 Virtual Service Network: a VLAN stretched across the fabric with an I-SID.</dd>
+      <dt>L3 VSN / VRF</dt><dd>A routed, separate network (VRF) carried across the fabric with its own I-SID.</dd>
+      <dt>Segmented VRF</dt><dd>A FACE design option that puts groups of VLANs in separate VRFs, each with its own routing table.</dd>
+      <dt>CLIP</dt><dd>Circuitless IP: a loopback address that stays reachable as long as the switch is. FACE uses it to manage L3 cores.</dd>
+      <dt>Auto-sense</dt><dd>Fabric Engine feature that sets a port up by itself for whatever is plugged in (PC, phone, AP, another switch).</dd>
+      <dt>Fabric Attach</dt><dd>Lets a device such as an AP ask the switch for the VLANs and I-SIDs it needs.</dd>
+      <dt>Onboarding VLAN / I-SID</dt><dd>VLAN 4048, I-SID 15999999: where a new switch lands before it is configured.</dd>
+      <dt>Fabric Extend</dt><dd>Carries the fabric between sites through IP tunnels across an ISP network.</dd>
+      <dt>Siloed fabrics</dt><dd>Each site is its own fabric, joined by routing across the ISP.</dd>
+      <dt>Brouter port</dt><dd>A port that routes on its own VLAN, used here for the hand-off to the ISP.</dd>
+      <dt>DHCP relay</dt><dd>The core forwards client DHCP requests to your DHCP servers.</dd>
+      <dt>MDF / IDF</dt><dd>Main and intermediate distribution frames: the core closet and the access closets.</dd>
+      <dt>Site Engine</dt><dd>ExtremeCloud IQ - Site Engine: Extreme's on-premises management platform. Its workflows onboard the access switches.</dd>
+      <dt>Zero touch</dt><dd>A new switch is plugged in and configured by Site Engine, with no console work.</dd>
+    </dl>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

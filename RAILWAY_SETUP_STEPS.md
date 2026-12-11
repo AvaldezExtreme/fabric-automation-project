@@ -226,7 +226,7 @@ After deployment:
 ## 📞 Support Resources
 
 - Railway Docs: https://docs.railway.app
-- FACE Documentation: See DEPLOYMENT_GUIDE_V2608173.md
+- FACE Documentation: see README.md (older guides are in docs/history/)
 - Security Guide: See SECURITY_AUDIT_V2608173.md
 
 ---

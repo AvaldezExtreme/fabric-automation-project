@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import '../styles/Auth.css';
 import apiService from '../services/apiService.js';
 import tokenService from '../services/tokenService.js';
+import { COPYRIGHT, BUILT_WITH } from '../utils/about.js';
 
 function Login({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -138,8 +139,9 @@ function Login({ onLoginSuccess }) {
 
           {/* Footer */}
           <div className="auth-footer">
-            <p>Need help? Contact <a href="mailto:support@extremenetworks.com">support@extremenetworks.com</a></p>
-            <p className="version">FACE - Fabric Auto Configuration Engine v2.21 (V2612093)</p>
+            <p>Need help? See the <a href="/docs/" target="_blank" rel="noopener noreferrer">documentation</a>.</p>
+            <p className="version">FACE - Fabric Auto Configuration Engine v2.22 (V2612101)</p>
+            <p className="version">{COPYRIGHT} · {BUILT_WITH}</p>
           </div>
         </div>
       </div>

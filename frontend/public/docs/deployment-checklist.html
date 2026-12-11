@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>Deployment checklist - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">Reference</div>
+      <h1>Deployment checklist</h1>
+      <p>From the downloaded zip to a working site. Print it (top right) and tick it off as you go.</p>
+    </div>
+
+    <div class="important"><strong>FACE produces files; you decide what goes on a switch.</strong> Read every config
+      before you load it, and bring up one site (or a lab) before the rest.</div>
+
+    <h2>1. Before the switches arrive</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> Design validated in FACE with no errors, and every warning read.</li>
+      <li><input type="checkbox" aria-label="done" /> Project saved to your PC (you will need it when serials or changes arrive).</li>
+      <li><input type="checkbox" aria-label="done" /> Zip unzipped; every core config (<code>*_L3_config.txt</code>) read, especially uplinks, ISP routing and DHCP relay.</li>
+      <li><input type="checkbox" aria-label="done" /> Every <code># ... LEFT OUT ... add later</code> comment noted: those pieces are not configured until you add them.</li>
+      <li><input type="checkbox" aria-label="done" /> Switches on Fabric Engine 9.4 (the configs are written for 9.4).</li>
+    </ul>
+
+    <h2>2. DHCP</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> A scope for every VLAN subnet at every site. The gateway (router option) is the .1 of the subnet.</li>
+      <li><input type="checkbox" aria-label="done" /> A scope for each site's onboarding subnet, <code>10.48.&lt;site&gt;.0/24</code>, gateway <code>10.48.&lt;site&gt;.1</code>. New access switches get their first address here.</li>
+      <li><input type="checkbox" aria-label="done" /> The DHCP servers can reach the core VLAN addresses (firewall rules for relayed DHCP).</li>
+    </ul>
+
+    <h2>3. Equipment outside the fabric</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> Firewall and ISP hand-offs match the Uplink columns (VLAN, IP, port, gateway).</li>
+      <li><input type="checkbox" aria-label="done" /> Routes back to every site subnet exist on the firewall or ISP router.</li>
+      <li><input type="checkbox" aria-label="done" /> With Fabric Extend: the tunnel endpoints are reachable across the ISP, and the path carries the larger packets (see the MTU note in the config).</li>
+    </ul>
+
+    <h2>4. Load the L3 cores</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> Each core loaded from the console with its <code>&lt;switch&gt;_L3_config.txt</code>. Lines starting with <code>#</code> are comments and are ignored.</li>
+      <li><input type="checkbox" aria-label="done" /> Config saved on the switch (<code>save config</code>).</li>
+      <li><input type="checkbox" aria-label="done" /> Core reachable on its management CLIP (<code>&lt;site&gt;.1.1.1</code>, or the loopback you gave).</li>
+      <li><input type="checkbox" aria-label="done" /> Core sees the rest of the fabric: <code>show isis adjacencies</code>, <code>show isis spbm unicast-fib</code>.</li>
+      <li><input type="checkbox" aria-label="done" /> Uplink and default route up: <code>show ip route</code>, ping the uplink gateway.</li>
+    </ul>
+
+    <h2>5. Site Engine</h2>
+    <p>The access switches are onboarded by Site Engine with zero touch. The FACE files feed workflows built on
+      XMC-LudoLib by L. Stevens.</p>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> Site Engine 26.02 or later, with the onboarding workflows installed.</li>
+      <li><input type="checkbox" aria-label="done" /> <code>&lt;District&gt;-SiteEngine.csv</code> (and <code>mgmt.csv</code>, if serials were entered) loaded where the workflows read them. Rows are matched by serial number.</li>
+      <li><input type="checkbox" aria-label="done" /> Serial numbers filled in for every switch. Rows still marked TBD cannot be matched; update the project in FACE and download again.</li>
+      <li><input type="checkbox" aria-label="done" /> <code>&lt;District&gt;-Template.cfg</code> imported as the config template.</li>
+      <li><input type="checkbox" aria-label="done" /> Site actions in order: the management workflow ("Onboard Mgmt CLIP" for L3, "Onboard Mgmt VLAN" for L2), then "Apply Config Template" last.</li>
+      <li><input type="checkbox" aria-label="done" /> Discovery covers the onboarding subnets (10.48.&lt;site&gt;.0/24) and the management subnets.</li>
+    </ul>
+
+    <h2>6. Bring up the access switches</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> Access switch cabled to the core (or to another fabric switch) and powered on with a factory default config.</li>
+      <li><input type="checkbox" aria-label="done" /> It gets an onboarding address in 10.48.&lt;site&gt;.0/24 and Site Engine discovers it.</li>
+      <li><input type="checkbox" aria-label="done" /> The workflows move it to its management address (.2, .3, ... in the management subnet) and apply the template.</li>
+      <li><input type="checkbox" aria-label="done" /> The switch name in Site Engine matches the FACE name (LHS-IDF1-1, ...).</li>
+    </ul>
+
+    <h2>7. Verify the site</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> A phone, an AP, a camera and a PC each come up on the right VLAN (auto-sense): <code>show auto-sense voice</code>, <code>show vlan mac-address-entry</code>.</li>
+      <li><input type="checkbox" aria-label="done" /> Clients get DHCP addresses from the right scope.</li>
+      <li><input type="checkbox" aria-label="done" /> Clients reach the internet and the district servers.</li>
+      <li><input type="checkbox" aria-label="done" /> SSH works, Telnet is off, the web interface opens on HTTPS only.</li>
+    </ul>
+
+    <h2>8. After deployment</h2>
+    <ul class="check">
+      <li><input type="checkbox" aria-label="done" /> The web-server password changed on every switch (it is in clear text in the configs).</li>
+      <li><input type="checkbox" aria-label="done" /> The zip and any copies of the configs stored somewhere safe, or deleted.</li>
+      <li><input type="checkbox" aria-label="done" /> Project saved with the final serial numbers, for the next change.</li>
+    </ul>
+    <p>The commands in the configs are explained in the <a href="fabric-engine-9-4.html">Fabric Engine 9.4 command guide</a>.
+      If something does not come up, see <a href="troubleshooting.html">Troubleshooting</a>.</p>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

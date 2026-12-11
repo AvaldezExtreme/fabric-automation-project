@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="author" content="Claudio Alexander Valdez" />
+  <title>How-to guide - FACE Documentation</title>
+  <link rel="stylesheet" href="docs.css" />
+</head>
+<body>
+<div class="d-wrap">
+  <nav class="d-nav" aria-label="Documentation"></nav>
+  <main class="d-main">
+    <div class="d-hero">
+      <div class="kicker">Step by step</div>
+      <h1>How-to guide</h1>
+      <p>From an empty screen to a downloaded configuration package in five steps. The screenshots use FACE's built-in
+        sample district (Lincoln High School and Washington Elementary), so you can follow along with <em>Try sample data</em>.</p>
+    </div>
+
+    <h2>Before you begin</h2>
+    <ul>
+      <li>Sign in with the account your Extreme Networks SE set up for you (it comes from a single-use invite link).</li>
+      <li>Have your design data ready - see <a href="what-to-expect.html#s2-what-you-need-before-you-start">what you need before you start</a>.</li>
+      <li>The workflow is on the left. You can move back to any finished step at any time; nothing is locked in.</li>
+      <li>Save your work with the <b>save</b> icon in the header. The project is saved <b>to your PC</b> as a file; reopen it from Start (or the folder icon) whenever you like.</li>
+    </ul>
+
+    <h2>Step 1 - Start</h2>
+    <p>Choose how to bring your design in. Every path lands on the same Design step.</p>
+    <figure><img src="img/start.jpg" alt="The FACE Start screen with three ways to begin" />
+      <figcaption>Start: design a new fabric, bring a FACE Excel file, or try the sample.</figcaption></figure>
+    <h3>Option A - Bring a FACE Excel file (most used)</h3>
+    <ol class="steps">
+      <li>No file yet? Click <b>Download the template</b>. It has a worked example and fills in I-SIDs, I-SID names, switch names and the management VLAN for you. See the <a href="excel-template.html">Excel template field guide</a>.</li>
+      <li>Fill in your sites, VLANs and closets, delete the example rows, save the file.</li>
+      <li>Drag the file onto the drop zone (or click to browse) and click <b>Upload and continue</b>. FACE accepts .xlsx, .xls and .xlsm.</li>
+    </ol>
+    <h3>Option B - Design a new fabric (wizard)</h3>
+    <ol class="steps">
+      <li><b>Basics</b> - pick the vertical (K-12, Higher-Ed, State &amp; Local, Enterprise), name the project, choose the architecture (one fabric, siloed fabrics or Fabric Extend) and answer the environment questions (wireless vendor, camera vendor, IP multicast).</li>
+      <li><b>Sites</b> - enter how many sites, then each site's number, a code of up to four letters (it becomes the switch-name prefix) and its name. For Fabric Extend, add each site's ISP hand-off (port, IP, gateway).</li>
+      <li><b>Services</b> - the VLANs, pre-seeded for the vertical. Set each VLAN's device type (it drives port auto-sense) and pick a subnet pattern such as <code>10.SITE.VLAN.0/24</code>.</li>
+      <li><b>Closets</b> - the closets at each site and how many switches in each. The first MDF switch becomes the L3 core. <em>Copy this layout to all sites</em> saves typing.</li>
+      <li><b>Segmented VRF</b> (optional) and <b>Create</b>.</li>
+    </ol>
+    <div class="note"><b>Wizard or Excel?</b> The wizard builds site-wide VLAN designs (every site shares one VLAN set - the common case).
+      Designs with a different subnet in every closet come in through the Excel template.</div>
+    <h3>Option C - Try the sample, or open a saved project</h3>
+    <p><b>Load the sample</b> opens a ready-made two-school district so you can explore every step. <b>Open a saved project</b> picks up a project file you saved earlier.</p>
+
+    <h2>Step 2 - Design</h2>
+    <p>Design is a list of sections. Each shows a one-line summary of what is set; click a section to open it. Collapsed
+      sections keep their values. A pill on the right flags anything that needs attention.</p>
+    <figure><img src="img/design.jpg" alt="The Design step with its sections collapsed" />
+      <figcaption>Design: the summary line under each section shows what FACE will build.</figcaption></figure>
+
+    <h3>How are the sites connected?</h3>
+    <figure><img src="img/design-connect.jpg" alt="Choosing how the sites are connected" />
+      <figcaption>The interconnect decides which cores get the onboarding gateway, the uplink and Fabric Extend tunnels.</figcaption></figure>
+    <table>
+      <tr><th>Choice</th><th>When</th><th>What FACE builds</th></tr>
+      <tr><td><b>One fabric (dark fiber)</b></td><td>All sites joined by fiber</td><td>One fabric; onboarding gateway and firewall uplink on the core site you pick</td></tr>
+      <tr><td><b>Siloed fabrics</b></td><td>Each site reaches the others through an ISP</td><td>A separate fabric per site; every site core gets an onboarding gateway and an ISP uplink, plus optional ISP routing</td></tr>
+      <tr><td><b>Fabric Extend</b></td><td>Sites across an ISP that should still be one fabric</td><td>FE-IP tunnels from each site to the hub; sites on fiber can be marked as dark fiber</td></tr>
+    </table>
+    <div class="warn"><b>Fabric Extend: check the MTU first.</b> The tunnel adds overhead on top of customer frames. Confirm the end-to-end
+      MTU with each ISP before cutover. Tunnel endpoints should be 5520 or 7520 cores.</div>
+
+    <h3>Onboarding gateway &amp; uplinks</h3>
+    <figure><img src="img/design-uplinks.jpg" alt="Onboarding gateway and uplink table" />
+      <figcaption>One row per core: the onboarding gateway address and, optionally, the uplink out of the fabric.</figcaption></figure>
+    <ul>
+      <li>The <b>onboarding gateway</b> puts an address on onboarding VLAN 4048 (I-SID 15999999) so new switches get DHCP, find Site Engine and receive their final configuration. The default is <code>10.48.&lt;site&gt;.1/24</code>.</li>
+      <li>The <b>uplink</b> is the routed hand-off out of the fabric - toward the ISP on a siloed site, toward the firewall on the core site. Its gateway becomes the default route.</li>
+      <li>Untick <b>Configure uplink</b>, or leave fields blank, and FACE carries on: the config gets a comment naming what was left out, with the commands to add later.</li>
+      <li><em>Same at every site</em> copies the uplink VLAN, name and port to all sites.</li>
+    </ul>
+
+    <h3>Routing toward the ISP (siloed fabrics)</h3>
+    <p>Choose <b>None</b>, <b>Static</b>, <b>OSPF</b>, <b>RIP</b> or <b>BGP</b> for the whole district, then the subnets each site advertises.
+      With OSPF, RIP or BGP every route comes from the protocol, so FACE adds no static default route. OSPF asks for the area
+      (default 0.0.0.0) and whether MD5 is used; BGP asks for the AS numbers and an optional MD5 key.</p>
+
+    <h3>System settings</h3>
+    <figure><img src="img/design-system.jpg" alt="System settings: DHCP servers and the web-server password" />
+      <figcaption>DHCP servers and the district web-server password.</figcaption></figure>
+    <ul>
+      <li><b>DHCP servers</b> - <em>One set for the whole district</em> (one or two servers) or <em>Each site has its own</em> (a table, one row per site). Only the servers you enter are written. A site with none gets its relay commands as comments.</li>
+      <li><b>Web server password</b> - one password for every switch's web interface (letters, digits and @ # *, 8-20 characters). It is in clear text in the configs, so change it after deployment.</li>
+    </ul>
+
+    <h3>Environment, login banner, Segmented VRF, serial numbers</h3>
+    <ul>
+      <li><b>Environment</b> - wireless vendor (Extreme wireless delivers SSID VLANs by Fabric Attach, so they are not configured on access switches - tick which VLANs are SSIDs), camera vendor (Verkada, Axis 12.0+ and i-PRO get the Fabric Attach camera line) and IP multicast.</li>
+      <li><b>Login banner (MOTD)</b> - your own text, with <code>{site}</code>, <code>{switch}</code> and <code>{siteId}</code> filled in per switch. Blank shows the site name.</li>
+      <li><b>Segmented VRF</b> (Fabric Engine 9.4+) - optional: put chosen VLANs into a VRF with a firewall hand-off, each marked trusted or untrusted.</li>
+      <li><b>Serial numbers</b> - optional here; you can also add them on the last step.</li>
+    </ul>
+    <p>When you're ready, click <b>Review &amp; Validate</b>. If anything was left out, FACE lists it once and asks you to confirm.</p>
+
+    <h2>Step 3 - Review &amp; Validate</h2>
+    <figure><img src="img/review.jpg" alt="Validation summary showing all checks passed" />
+      <figcaption>The validator runs every check on every switch. Errors must be fixed; warnings need one confirmation.</figcaption></figure>
+    <ul>
+      <li>The banner shows how many checks passed, with warnings and errors listed underneath. <b>Download report (.txt)</b> saves the results.</li>
+      <li>Below is the network hierarchy: each site, its distribution (MDF) switches and its access closets.</li>
+    </ul>
+    <figure><img src="img/review-switch.jpg" alt="A switch opened for inspection in the hierarchy" />
+      <figcaption>Click a switch to inspect it, then <b>Edit</b> to fix names, VLANs, subnets or I-SIDs. Validation runs again after every save.</figcaption></figure>
+    <p>What each check means and how to fix it: <a href="troubleshooting.html">Troubleshooting</a>.</p>
+
+    <h2>Step 4 - Topology (optional)</h2>
+    <figure><img src="img/topology.jpg" alt="Topology diagram of one site" />
+      <figcaption>One tab per site. Access closets uplink to the MDF; switches chain within each closet.</figcaption></figure>
+    <p>Click any switch for its details. <b>Export topology report</b> produces a PDF for one site or all sites - useful for design reviews and as-built records.</p>
+
+    <h2>Step 5 - Serials &amp; Download</h2>
+    <figure><img src="img/serials.jpg" alt="Serial numbers table and the download button" />
+      <figcaption>Serial numbers are optional. Type them, or import them with <b>Import CSV / Excel</b>.</figcaption></figure>
+    <ol class="steps">
+      <li>Enter serial numbers if you have them. They feed <code>mgmt.csv</code>, the Serials CSV and the Site Engine onboarding CSV. Missing ones become <code>TBD</code> placeholders.</li>
+      <li>Click <b>Download the package</b>. FACE checks the design once more, then downloads <code>&lt;District&gt;-Configs.zip</code>.</li>
+      <li>Unzip it and continue with the <a href="deployment-checklist.html">deployment checklist</a>.</li>
+    </ol>
+    <div class="tip"><b>Save the project now.</b> A saved project file reopens exactly where you left off - handy when serials arrive later or the design changes.</div>
+
+    <h2>More tools</h2>
+    <ul>
+      <li><b>Command builder</b> (toolbox icon in the header) - one-off commands for switches already running: SNMP v2c/v3, add or remove a VLAN, port settings, a core pair, and a verify pack of show commands. Review them before you paste them into a switch.</li>
+      <li><b>Help</b> (<b>?</b> in the header) - a short in-app summary and <em>About FACE</em>.</li>
+      <li><b>Theme</b> - light or dark.</li>
+    </ul>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

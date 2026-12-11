@@ -1,11 +1,12 @@
 // ============================================
 // Help panel (in-app documentation)
-// Version: V2612072
+// Version: V2612101
 // Purpose: how FACE works, what each step does, who can change what,
 //          and how data is handled. Opened from the header "?" button.
 // ============================================
 
 import React from 'react';
+import { CREATOR, COPYRIGHT, OPEN_SOURCE } from '../utils/about.js';
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '60px 16px', overflowY: 'auto' };
 const panel = { background: 'var(--card-bg)', color: 'var(--text-primary)', borderRadius: '12px', width: '100%', maxWidth: '820px', padding: '22px 26px', boxShadow: '0 20px 50px rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', lineHeight: 1.55 };
@@ -80,16 +81,38 @@ export function HelpPanel({ onClose, isAdmin }) {
           <li>Sessions last 24 hours. Sign out on shared computers.</li>
         </ul>
 
+        <h3 style={h}>About FACE</h3>
+        <p>
+          FACE was conceived, designed and field-tested by <b>{CREATOR}</b>, Systems Engineer at
+          Extreme Networks. The fabric design rules, the Fabric Engine configuration standards and the
+          Site Engine onboarding flow behind every generated file are {CREATOR.split(' ')[0]}'s own, tested on Extreme switches and Site Engine.
+        </p>
+        <p>
+          The code was written with <b>Claude</b> (Anthropic) as an AI pair-programmer: {CREATOR} set the
+          requirements and design, reviewed and tested each release, and approved every change before it went live.
+        </p>
+        <p style={small}>
+          {COPYRIGHT}. All rights reserved. The Site Engine workflows build on XMC-LudoLib by L. Stevens.
+          FACE is built on open-source software:
+        </p>
+        <ul style={{ paddingLeft: 20, ...small }}>
+          {Object.entries(OPEN_SOURCE).map(([part, libs]) => <li key={part}><b>{part}:</b> {libs.join(', ')}</li>)}
+        </ul>
+
         <h3 style={h}>Getting access</h3>
         <p>
           Customer accounts are created from a single-use invite link sent by your Extreme Networks SE.
           Links expire (7 days by default). If a link has expired, ask your SE for a new one.
         </p>
 
-        <h3 style={h}>Support</h3>
+        <h3 style={h}>Documentation and feedback</h3>
         <p>
-          Email <a href="mailto:support@extremenetworks.com" style={{ color: 'var(--extreme-violet)' }}>support@extremenetworks.com</a>.
-          Include the errorId shown on any error message so the team can find the server log.
+          The full guides (how-to, what to expect, Excel template, Fabric Engine 9.4 commands, deployment checklist,
+          troubleshooting) are in the <a href="/docs/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--extreme-violet)' }}>FACE documentation</a>.
+        </p>
+        <p>
+          FACE is maintained by one person, so there is no support desk. <a href="/docs/feedback.html" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--extreme-violet)' }}>Feedback</a> is
+          welcome and read on a best-effort basis. Include the version and the errorId shown on any error message.
         </p>
         {isAdmin && <p style={small}><span style={tag}>Admin</span>Use the 👥 button in the header to manage customer access.</p>}
       </div>

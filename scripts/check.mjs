@@ -130,7 +130,10 @@ function uplinkVariants(base) {
     ['skipped', vary((s) => ({ ...s, uplinkSkipped: { role: 'isp' } }))]
   ];
 }
-const normalize = (s) => String(s ?? '').split(/\r?\n/).filter(l => !/Generated:|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(l)).join('\n');
+// Mask timestamps rather than dropping their lines: the Site Engine template is
+// one JSON line that also carries a "Generated <time>" - dropping it hid every
+// template change from the check.
+const normalize = (s) => String(s ?? '').split(/\r?\n/).map(l => l.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z?/g, '<time>')).join('\n');
 const sha = (s) => createHash('sha256').update(typeof s === 'string' ? s : JSON.stringify(s)).digest('hex');
 
 async function outputs(E, switches, sheetsForParse) {

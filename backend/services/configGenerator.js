@@ -1,4 +1,5 @@
 import { mgmtAddressFor } from './mgmtAddressing.js';
+import { configCreditLine } from './attribution.js';
 
 // Management access policy (Claudio, 2026-11-05): SSH only - no Telnet;
 // web management HTTPS only - never HTTP. FE 9.4 CmdRef p.395 (sshd flag),
@@ -387,6 +388,7 @@ export const generateL3Config = (switchData, settings = {}) => {
 # SiteID: ${siteId}
 # Layer 3 Distribution Switch
 # Generated: ${new Date().toISOString()}
+${configCreditLine()}
 # ============================================
 
 enable
@@ -662,6 +664,7 @@ export const generateL2Config = (switchData, settings = {}) => {
 # SiteID: ${siteId}
 # Layer 2 Access Switch
 # Generated: ${new Date().toISOString()}
+${configCreditLine()}
 # ============================================
 
 enable
