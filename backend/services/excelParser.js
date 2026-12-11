@@ -60,6 +60,14 @@ export const stripTemplateExampleRows = (excelSheets) => {
 // Trimmed string value of a column ('' when absent)
 const cell = (row, key) => (row[key] ?? '').toString().trim();
 
+// "DHCP Mode" column: Central / Per site (forgiving about spelling)
+const dhcpModeOf = (v) => {
+  const t = String(v || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (['central', 'centralized', 'district'].includes(t)) return 'central';
+  if (['persite', 'site', 'local'].includes(t)) return 'site';
+  return '';
+};
+
 // Scan raw rows and report precise, human-readable data problems.
 // Row numbers are Excel row numbers (header is row 1, data starts at row 2).
 export const collectRowIssues = (excelSheets) => {
@@ -139,6 +147,22 @@ export const collectRowIssues = (excelSheets) => {
             if (upGw && !ipPattern.test(upGw)) {
               issues.push(`${where}: Uplink Gateway "${upGw}" is not a valid IP address`);
             }
+          }
+        }
+        // DHCP columns (v2.21, optional, on the L3 core's row)
+        const dMode = cell(row, 'DHCP Mode');
+        const dhcpAny = dMode || cell(row, 'DHCP Server 1') || cell(row, 'DHCP Server 2');
+        if (dhcpAny) {
+          if (switchType && switchType !== 'L3') {
+            issues.push(`${where}: DHCP columns are only used on the L3 core's row - ignored on "${switchName}"`);
+          } else {
+            if (dMode && !dhcpModeOf(dMode)) {
+              issues.push(`${where}: DHCP Mode "${dMode}" is not valid (Central or Per site)`);
+            }
+            ['DHCP Server 1', 'DHCP Server 2'].forEach(c => {
+              const v = cell(row, c);
+              if (v && !ipPattern.test(v)) issues.push(`${where}: ${c} "${v}" is not a valid IP address`);
+            });
           }
         }
       }
@@ -330,6 +354,13 @@ allRows.forEach(({ row }) => {
       }
     : null;
 
+  // Optional DHCP columns (v2.21, on the L3 core's row): Design reads them
+  // to pre-fill System settings (Central = one pair, Per site = each site's)
+  const dhcpCols = ['DHCP Mode', 'DHCP Server 1', 'DHCP Server 2'].map(c => cell(row, c));
+  const dhcp = switchType === 'L3' && dhcpCols.some(Boolean)
+    ? { mode: dhcpModeOf(dhcpCols[0]), server1: sanitizeInput(dhcpCols[1]), server2: sanitizeInput(dhcpCols[2]) }
+    : null;
+
   const switchKey = `${switchName}|${siteId}|${switchType}`;
   
   if (!switches.has(switchKey)) {
@@ -357,10 +388,13 @@ allRows.forEach(({ row }) => {
       isidPrefix: extractIsidPrefix(serviceApp),
       autoSenseCommands: [],
       l2DefaultGateway: l2DefaultGateway,
-      ...(uplink ? { uplink } : {})
+      ...(uplink ? { uplink } : {}),
+      ...(dhcp ? { dhcp } : {})
     });
-    
+
     console.log(`DEBUG SWITCH: Site ${siteId}, Octet .${currentOctet}, ${switchName} (${switchType})`);
+  } else if (dhcp && !switches.get(switchKey).dhcp) {
+    switches.get(switchKey).dhcp = dhcp; // DHCP filled on a later row of the same core
   }
 });
 

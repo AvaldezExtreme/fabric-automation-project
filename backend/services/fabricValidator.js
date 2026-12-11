@@ -500,17 +500,41 @@ const runFabricSpecificChecks = (switches, logicalVlans, results) => {
 // ============================================
 
 const runDHCPChecks = (switches, settings, results) => {
+  const filled = (v) => String(v ?? '').trim();
   const dhcpServers = [];
 
-  if (settings.dhcpServer1) dhcpServers.push(settings.dhcpServer1);
-  if (settings.dhcpServer2) dhcpServers.push(settings.dhcpServer2);
+  // Per-site DHCP (v2.21): every site with an L3 switch needs its own servers
+  if (settings.dhcpMode === 'site') {
+    const sites = [...new Set(switches.filter(s => s.type === 'L3').map(s => String(s.siteId)))];
+    const missing = [];
+    sites.forEach(id => {
+      const p = (settings.dhcpSites || {})[id] || {};
+      const list = [filled(p.server1), filled(p.server2)].filter(Boolean);
+      if (!list.length) missing.push(id);
+      dhcpServers.push(...list);
+    });
+    if (missing.length) {
+      results.checks.push({
+        type: 'warning',
+        category: 'DHCP Configuration',
+        check: 'DHCP Servers',
+        message: `No DHCP server for site${missing.length > 1 ? 's' : ''} ${missing.join(', ')} - DHCP relay is left out of ${missing.length > 1 ? 'those configs' : 'that config'} (commented, add later)`,
+        details: missing,
+        severity: 'warning'
+      });
+    }
+    if (!dhcpServers.length) return;
+  } else {
+    if (filled(settings.dhcpServer1)) dhcpServers.push(filled(settings.dhcpServer1));
+    if (filled(settings.dhcpServer2)) dhcpServers.push(filled(settings.dhcpServer2));
+  }
 
   if (dhcpServers.length === 0) {
     results.checks.push({
       type: 'warning',
       category: 'DHCP Configuration',
       check: 'DHCP Servers',
-      message: 'No DHCP relay servers configured',
+      message: 'No DHCP relay servers configured - DHCP relay is left out of the configs (commented, add later)',
       severity: 'warning'
     });
     return;

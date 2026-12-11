@@ -128,11 +128,11 @@ function SnmpBuilder() {
 function VlanBuilder({ project }) {
   const [f, set, result, setResult] = useForm({
     mode: 'add', site: project.sites[0]?.siteId || '', siteCode: project.sites[0]?.code || '',
-    vlanId: '', vlanName: '', subnet: '', isid: '', dhcp1: project.dhcp1, dhcp2: project.dhcp2, multicast: project.multicast
+    vlanId: '', vlanName: '', subnet: '', isid: '', ...project.dhcpFor(project.sites[0]?.siteId), multicast: project.multicast
   });
   const autoIsid = parseInt(f.site) && parseInt(f.vlanId) ? faceIsid(parseInt(f.site), parseInt(f.vlanId)) : '';
   const autoSubnet = parseInt(f.site) && parseInt(f.vlanId) ? `10.${parseInt(f.site)}.${parseInt(f.vlanId)}.0/24` : '';
-  const pickSite = (id) => { const s = project.sites.find(x => String(x.siteId) === String(id)); set({ site: id, siteCode: s ? s.code : f.siteCode }); };
+  const pickSite = (id) => { const s = project.sites.find(x => String(x.siteId) === String(id)); set({ site: id, siteCode: s ? s.code : f.siteCode, ...(s && project.dhcpPerSite ? project.dhcpFor(s.siteId) : {}) }); };
   return (
     <div>
       <div style={intro}>
@@ -324,6 +324,13 @@ const projectDefaults = (data) => {
   return {
     sites: [...seen.values()].sort((a, b) => a.siteId - b.siteId),
     dhcp1: s.dhcpServer1 || '', dhcp2: s.dhcpServer2 || '',
+    // Per-site DHCP (v2.21): the VLAN builder fills the chosen site's servers
+    dhcpPerSite: s.dhcpMode === 'site',
+    dhcpFor: (siteId) => {
+      if (s.dhcpMode !== 'site') return { dhcp1: s.dhcpServer1 || '', dhcp2: s.dhcpServer2 || '' };
+      const p = (s.dhcpSites || {})[String(siteId)] || {};
+      return { dhcp1: p.server1 || '', dhcp2: p.server2 || '' };
+    },
     multicast: s.enableSpbMulticast !== false, wireless: s.extremeWireless === true
   };
 };

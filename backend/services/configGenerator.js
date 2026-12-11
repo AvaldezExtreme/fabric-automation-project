@@ -61,6 +61,22 @@ const uplinkMissing = (u) => [
   !has(u.nextHop) && 'gateway (default route)'
 ].filter(Boolean);
 const todo = (lines) => lines.map(l => `#   ${l}`).join('\n');
+
+// DHCP relay servers for one switch (v2.21). settings.dhcpMode 'site' gives
+// each site its own pair (settings.dhcpSites[siteId]); anything else is one
+// pair for the whole district (dhcpServer1/2 - saved projects keep working).
+// Only the servers entered are written; none = relay left out and commented.
+export const dhcpServersFor = (switchData, settings = {}) => {
+  const pair = settings.dhcpMode === 'site'
+    ? ((settings.dhcpSites || {})[String(switchData.siteId)] || {})
+    : { server1: settings.dhcpServer1, server2: settings.dhcpServer2 };
+  return [pair.server1, pair.server2].map(v => String(v ?? '').trim()).filter(Boolean);
+};
+
+// Relay lines for one routed interface (same FE 9.4 commands as before)
+const dhcpRelayCmds = (servers) => servers.length
+  ? ['ip dhcp-relay', 'enable', ...servers.map(ip => `ip dhcp-relay fwd-path ${ip} enable`)].join('\n')
+  : `# DHCP relay LEFT OUT in FACE (no DHCP server entered) - add later:\n${todo(['ip dhcp-relay', 'enable', 'ip dhcp-relay fwd-path <DHCP-SERVER> enable'])}`;
 const uplinkIpCmds = (vlan, ip) => {
   const [a, len] = has(ip) ? ip.split('/') : [];
   return [`interface vlan ${vlan}`, `ip address ${has(ip) ? `${a} ${cidrToNetmask(len)}` : '<IP> <MASK>'}`, 'exit'];
@@ -133,7 +149,7 @@ vlan create ${v} name ${u.name || (u.role === 'isp' ? 'ISP-WAN' : 'FW-Uplink')} 
 // VLAN 4048/4049 on I-SID 15999999 with an IP so new switches get DHCP and
 // find Site Engine (FE 9.4 UG p.23, p.101-102; CmdRef p.375, p.580, p.733,
 // p.736, p.1944). One per fabric - the Configure step decides which cores.
-const onboardingBlock = (o, settings) => {
+const onboardingBlock = (o, servers) => {
   const [ip, len] = o.ip.split('/');
   const mask = cidrToNetmask(len);
   const network = ip.split('.').map((oct, i) => parseInt(oct) & parseInt(mask.split('.')[i])).join('.');
@@ -152,10 +168,7 @@ vlan create 4048 name onboarding-vlan type pvlan-mstprstp 0 secondary 4049
 vlan i-sid 4048 15999999
 interface vlan 4048
 ip address ${ip} ${mask}
-ip dhcp-relay
-enable
-ip dhcp-relay fwd-path ${settings.dhcpServer1 || '10.1.1.202'} enable
-ip dhcp-relay fwd-path ${settings.dhcpServer2 || '10.1.1.207'} enable
+${dhcpRelayCmds(servers)}
 mgmt enable
 exit
 
@@ -441,7 +454,16 @@ isis apply redistribute direct vrf ${segVrf.vrfName}
   // here, because their gateway lives elsewhere. Giving every closet an IP
   // on a shared subnet would create district-wide duplicate addresses.
   const l2OnlyVlans = [];
+  const dhcpServers = dhcpServersFor(switchData, settings);
   config += '\n# Configure VLAN Interfaces\n';
+  if (!dhcpServers.length) {
+    config += `# ============================================
+# DHCP relay LEFT OUT in FACE - no DHCP server was entered${settings.dhcpMode === 'site' ? ` for site ${siteId}` : ''}.
+# Each VLAN interface below carries the commented relay commands: add the
+# server IP(s) before clients need DHCP.
+# ============================================
+`;
+  }
   vlansToConfig.forEach(vlan => {
     if (switchData.routedAccess && !vlan.closet) {
       l2OnlyVlans.push(vlan.vlanId);
@@ -460,10 +482,7 @@ isis apply redistribute direct vrf ${segVrf.vrfName}
 interface vlan ${vlan.vlanId}
 ${vrfLine}ip address ${gatewayIp} ${netmask}
 ${settings.enableSpbMulticast === false ? '' : 'ip spb-multicast enable\n'}ip igmp upnp-filter
-ip dhcp-relay
-enable
-ip dhcp-relay fwd-path ${settings.dhcpServer1 || '10.1.1.202'} enable
-ip dhcp-relay fwd-path ${settings.dhcpServer2 || '10.1.1.207'} enable
+${dhcpRelayCmds(dhcpServers)}
 exit
 `;
       }
@@ -554,7 +573,7 @@ exit`).join('\n')}
 
   if (switchData.uplink) config += uplinkBlock(switchData.uplink);
   else if (switchData.uplinkSkipped) config += uplinkSkippedBlock(switchData.uplinkSkipped);
-  if (switchData.onboarding) config += onboardingBlock(switchData.onboarding, settings);
+  if (switchData.onboarding) config += onboardingBlock(switchData.onboarding, dhcpServers);
 
   // Management clip
   config += `

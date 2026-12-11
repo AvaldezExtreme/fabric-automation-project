@@ -7,6 +7,7 @@ import { INTERCONNECTS, interconnectFromArchitecture, serviceSiteIds, validateSi
 import IspRoutingPanel from '../components/IspRoutingPanel.jsx';
 import FlowSection from '../components/FlowSection.jsx';
 import { defaultIspRouting, validateIspRouting, cleanIspRouting } from '../utils/ispRouting.js';
+import { initialDhcp, dhcpSiteRows, dhcpError, dhcpMissing, dhcpServersOf } from '../utils/dhcp.js';
 
 function Configure({ data, onNext, onError }) {
   // Initialize from saved/previous data so revisiting this step (or resuming
@@ -19,9 +20,9 @@ function Configure({ data, onNext, onError }) {
   const [serialMode, setSerialMode] = useState(hasSavedSerials ? 'manual' : null); // null, 'manual', 'bulk'
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [settings, setSettings] = useState({
-    dhcpServer1: '10.1.1.202',
-    dhcpServer2: '10.1.1.207',
     ...(data.settings || {}),
+    // DHCP (v2.21): saved choice, else the Excel DHCP columns, else empty
+    ...initialDhcp(data),
     // one web-server password per district, generated once and then kept
     webPassword: (data.settings && data.settings.webPassword)
       || generateWebPassword((data.settings && data.settings.districtName) || data.districtName)
@@ -70,6 +71,13 @@ function Configure({ data, onNext, onError }) {
     const saved = feSites.find(s => s.siteId === (data.settings || {}).coreSiteId);
     const hub = saved || feSites.find(s => /^CO$/i.test(s.label)) || feSites[0];
     return { enabled: false, hubSiteId: hub ? hub.siteId : null, sites: {} };
+  });
+  // Sites that get DHCP relay (those with an L3 core) - the per-site table
+  const dhcpRows = dhcpSiteRows(feSites, data.switches || []);
+  const setDhcpSite = (siteId, patch) => setSettings(prev => {
+    const k = String(siteId);
+    const all = prev.dhcpSites || {};
+    return { ...prev, dhcpSites: { ...all, [k]: { ...(all[k] || {}), ...patch } } };
   });
   const setFeSite = (siteId, patch) => setFeCfg(prev => ({ ...prev, sites: { ...prev.sites, [siteId]: { ...(prev.sites[siteId] || {}), ...patch } } }));
 
@@ -250,6 +258,12 @@ function Configure({ data, onNext, onError }) {
         return;
       }
 
+      const dhcpErr = dhcpError(settings, dhcpRows);
+      if (dhcpErr) {
+        fail('system', dhcpErr);
+        return;
+      }
+
       const segErr = validateSegVrf(segVrf, vlanServices);
       if (segErr) {
         fail('segvrf', segErr);
@@ -280,12 +294,20 @@ function Configure({ data, onNext, onError }) {
       // Left-out uplink pieces are allowed (decision: warnings pass with a
       // confirm); the configs carry a comment for each one
       const leftOut = uplinkLeftOut(svcEff, interconnect, feCfg.hubSiteId, feSites);
+      const notes = [];
       if (leftOut.length) {
         const proto = siloed && ['ospf', 'rip', 'bgp'].includes(ispRouting.protocol) ? ispRouting.protocol.toUpperCase() : null;
         const lines = leftOut.map(x => `• ${x.label}: ${x.all ? 'uplink left out' : `missing ${x.missing.join(', ')}`}${proto && (x.all || x.missing.includes('IP/prefix')) ? ` (${proto} left out too)` : ''}`);
-        const msg = `These uplink items are left out. Each config will carry a comment saying what's missing and the commands to add:\n\n${lines.slice(0, 15).join('\n')}${lines.length > 15 ? `\n…and ${lines.length - 15} more` : ''}\n\nContinue?`;
-        if (!window.confirm(msg)) return;
+        notes.push(`These uplink items are left out. Each config will carry a comment saying what's missing and the commands to add:\n\n${lines.slice(0, 15).join('\n')}${lines.length > 15 ? `\n…and ${lines.length - 15} more` : ''}`);
       }
+      // No DHCP server is allowed too: relay is left out and commented
+      const noDhcp = dhcpMissing(settings, dhcpRows);
+      if (noDhcp.length) {
+        notes.push(settings.dhcpMode === 'site'
+          ? `No DHCP server for ${noDhcp.map(r => r.label).slice(0, 15).join(', ')}${noDhcp.length > 15 ? ` and ${noDhcp.length - 15} more` : ''}: DHCP relay is left out of ${noDhcp.length > 1 ? 'those sites\'' : 'that site\'s'} configs, with the commands commented to add later.`
+          : 'No DHCP server entered: DHCP relay is left out of every config, with the commands commented to add later.');
+      }
+      if (notes.length && !window.confirm(`${notes.join('\n\n')}\n\nContinue?`)) return;
 
       // Serials from this step win; otherwise keep any entered on Download
       const configureSerials = Object.keys(structuredSerialMap).length > 0;
@@ -347,7 +369,12 @@ function Configure({ data, onNext, onError }) {
   sec.uplinks = `${svc.onboarding ? 'Onboarding gateway on' : 'No onboarding gateway'} · uplinks: ${upTotal - upMissing - upOut} of ${upTotal} complete${upMissing ? `, ${upMissing} partial` : ''}${upOut ? `, ${upOut} left out` : ''}`;
   const routeName = { none: 'None - static default via the uplink', static: 'Static routes', ospf: 'OSPF', rip: 'RIPv2', bgp: 'BGP' }[ispRouting.protocol] || ispRouting.protocol;
   const pwOk = WEB_PASSWORD_RE.test(String(settings.webPassword || '').trim());
-  sec.system = `DHCP relay ${[settings.dhcpServer1, settings.dhcpServer2].filter(has).join(', ') || 'not set'} · web password ${pwOk ? 'set' : 'needs fixing'}`;
+  const dhcpBad = dhcpError(settings, dhcpRows);
+  const dhcpSet = dhcpRows.length - dhcpMissing(settings, dhcpRows).length;
+  const dhcpText = dhcpBad ? 'DHCP needs fixing'
+    : settings.dhcpMode === 'site' ? `DHCP per site: ${dhcpSet} of ${dhcpRows.length} set${dhcpSet < dhcpRows.length ? ' (rest left out)' : ''}`
+    : `DHCP relay ${dhcpServersOf(settings).join(', ') || 'left out (commented)'}`;
+  sec.system = `${dhcpText} · web password ${pwOk ? 'set' : 'needs fixing'}`;
   sec.environment = `Wireless: ${settings.extremeWireless === true ? `Extreme FA (${ssidVlanIds.length} SSID VLAN${ssidVlanIds.length === 1 ? '' : 's'})` : 'other'} · cameras: ${settings.cameraFaCapable !== false ? 'FA-capable' : 'other'} · multicast ${settings.enableSpbMulticast !== false ? 'on' : 'off'}`;
   sec.banner = has(settings.motdText) ? `"${settings.motdText.trim()}"` : 'Site name only (default)';
   sec.segvrf = segVrf.enabled ? `On · VRF ${segVrf.vrfName || '(name needed)'}` : 'Off';
@@ -565,28 +592,62 @@ function Configure({ data, onNext, onError }) {
       )}
 
       <FlowSection id="system" icon="stack" title="System settings" summary={sec.system}
-        pill={pwOk ? null : 'Fix password'} pillTone="err" open={openSecs.system} onToggle={toggleSec}>
-        
-        <div className="form-group">
-          <label>DHCP Server 1</label>
-          <input
-            type="text"
-            value={settings.dhcpServer1}
-            onChange={(e) => handleSettingChange('dhcpServer1', e.target.value)}
-            placeholder="10.1.1.202"
-          />
-          <div className="help-text">Primary DHCP relay address</div>
-        </div>
+        pill={dhcpBad ? 'Fix DHCP' : pwOk ? null : 'Fix password'} pillTone="err" open={openSecs.system} onToggle={toggleSec}>
 
         <div className="form-group">
-          <label>DHCP Server 2</label>
-          <input
-            type="text"
-            value={settings.dhcpServer2}
-            onChange={(e) => handleSettingChange('dhcpServer2', e.target.value)}
-            placeholder="10.1.1.207"
-          />
-          <div className="help-text">Secondary DHCP relay address</div>
+          <label>DHCP servers</label>
+          <div style={{ marginBottom: '6px' }}>
+            {[['central', 'One set for the whole district'], ['site', 'Each site has its own']].map(([val, lbl]) => (
+              <label key={val} style={{ marginRight: '16px', fontSize: '0.85rem', cursor: 'pointer', fontWeight: 400 }}>
+                <input type="radio" name="cfg-dhcp-mode" checked={(settings.dhcpMode === 'site' ? 'site' : 'central') === val}
+                  onChange={() => handleSettingChange('dhcpMode', val)} /> {lbl}
+              </label>
+            ))}
+          </div>
+          {settings.dhcpMode !== 'site' ? (
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '2px' }}>Server 1</div>
+                <input type="text" aria-label="DHCP server 1" value={settings.dhcpServer1 || ''} placeholder="e.g. 10.1.1.10"
+                  onChange={(e) => handleSettingChange('dhcpServer1', e.target.value)} style={{ width: '170px' }} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '2px' }}>Server 2 (optional)</div>
+                <input type="text" aria-label="DHCP server 2" value={settings.dhcpServer2 || ''} placeholder="e.g. 10.1.1.11"
+                  onChange={(e) => handleSettingChange('dhcpServer2', e.target.value)} style={{ width: '170px' }} />
+              </div>
+            </div>
+          ) : (() => {
+            const inp = { padding: '4px 6px', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.85rem', width: '140px' };
+            return (
+              <table className="table" style={{ marginTop: '0.25rem', maxWidth: '760px' }}>
+                <thead>
+                  <tr><th>Site</th><th>Server 1</th><th>Server 2 (optional)</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {dhcpRows.map(site => {
+                    const p = (settings.dhcpSites || {})[String(site.siteId)] || {};
+                    const n = dhcpServersOf(settings, site.siteId).length;
+                    return (
+                      <tr key={site.siteId}>
+                        <td><strong>{site.label}</strong> <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>· Site {site.siteId}{site.location ? ` · ${site.location}` : ''}</span></td>
+                        <td><input style={inp} aria-label={`DHCP server 1 for ${site.label}`} placeholder="e.g. 10.1.1.10" value={p.server1 || ''} onChange={e => setDhcpSite(site.siteId, { server1: e.target.value })} /></td>
+                        <td><input style={inp} aria-label={`DHCP server 2 for ${site.label}`} value={p.server2 || ''} onChange={e => setDhcpSite(site.siteId, { server2: e.target.value })} /></td>
+                        <td style={{ fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                          {n ? <span style={{ color: '#15803d' }}>{n} server{n > 1 ? 's' : ''}</span> : <span style={{ color: '#b45309' }}>Left out - commented</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            );
+          })()}
+          <div className="help-text">
+            The servers every routed VLAN (and the onboarding gateway) relays DHCP to. Only the servers entered are written.
+            With none, the configs leave DHCP relay out and carry the commands as comments to add later.
+            The DHCP columns (Z-AB) in the Excel template pre-fill this.
+          </div>
         </div>
 
         <div className="form-group">

@@ -108,6 +108,18 @@ const SETS = [
   { cameraFaCapable: true, motdText: 'Authorized use only - {site} {switch} ({siteId})', l3DefaultGateway: '10.0.0.1', ssidVlanIds: [16, 24],
     segmentedVrf: { enabled: true, vrfName: 'segvrf', vrfId: 10, fwVlanId: 192, fwSubnet: '192.168.254.0/24', switchIp: '192.168.254.2', fwIp: '192.168.254.1', classes: { 16: 'untrusted', 24: 'untrusted', 40: 'untrusted' } } }
 ];
+function perSiteDhcpSet(switches) {
+  // DHCP per site: every L3 site gets its own servers (alternating one / two),
+  // the last site is left empty so the "left out" path and warning are exercised.
+  const ids = [...new Set(switches.filter(s => s.type === 'L3').map(s => String(s.siteId)))].sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+  const dhcpSites = {};
+  ids.forEach((id, i) => {
+    if (ids.length > 1 && i === ids.length - 1) return;
+    const n = (parseInt(id) || i + 1) % 250;
+    dhcpSites[id] = { server1: `10.${n}.1.10`, server2: i % 2 ? '' : `10.${n}.1.11` };
+  });
+  return { dhcpMode: 'site', dhcpSites };
+}
 function uplinkVariants(base) {
   // complete uplink, partial uplink (no gateway), uplink left out - one L3 per site
   const vary = (mk) => { const done = new Set(); return base.map(s => { if (s.type !== 'L3' || done.has(s.siteId)) return s; done.add(s.siteId); return mk(s, parseInt(s.siteId) || 1); }); };
@@ -126,9 +138,11 @@ async function outputs(E, switches, sheetsForParse) {
   const out = new Map();
   const put = (k, fn) => { try { out.set(k, normalize(fn())); } catch (e) { out.set(k, `<<ERROR ${e.message}>>`); } };
   if (sheetsForParse && E.P.extractNetworkData) put('parse', () => JSON.stringify(E.P.extractNetworkData(JSON.parse(JSON.stringify(sheetsForParse))), null, 1));
+  const sets = [...SETS, perSiteDhcpSet(switches)];
   if (E.V.validateFabricConfiguration) put('validator', () => JSON.stringify(E.V.validateFabricConfiguration(switches, {}).checks.map(c => [c.type, c.check, c.message]), null, 1));
+  if (E.V.validateFabricConfiguration) put('validator/dhcp-site', () => JSON.stringify(E.V.validateFabricConfiguration(switches, sets[3]).checks.map(c => [c.type, c.check, c.message]), null, 1));
   for (const [uv, sw] of uplinkVariants(switches)) {
-    for (const [si, st] of SETS.entries()) {
+    for (const [si, st] of sets.entries()) {
       for (const [ri, r] of ISP.entries()) {
         const settings = { ...st, ispRouting: r };
         for (const s of sw) put(`${uv}/s${si}/r${ri}/${s.name}`, () => s.type === 'L3' ? E.G.generateL3Config(s, settings) : E.G.generateL2Config(s, settings));
